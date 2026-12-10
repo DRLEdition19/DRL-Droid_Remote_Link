@@ -454,15 +454,23 @@ fun HomeDashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = directPortalUrl,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DrlPrimary
+                            text = localLanUrl,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = DrlPrimary,
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "LAN: $localLanUrl • Local: $localLoopbackUrl",
+                            text = "Mesmo Aparelho: $localLoopbackUrl",
                             style = MaterialTheme.typography.labelSmall,
-                            color = DrlOnSurfaceVariant
+                            color = DrlSuccess
+                        )
+                        Text(
+                            text = "Portal GitHub: $directPortalUrl",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -479,14 +487,14 @@ fun HomeDashboardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Botão Primário: Copiar
+                    // Botão Primário: Copiar Link Direto do Servidor (funciona em outros dispositivos na rede)
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(DrlPrimary)
                             .clickable {
-                                clipboardManager.setText(AnnotatedString(directPortalUrl))
+                                clipboardManager.setText(AnnotatedString(localLanUrl))
                                 copyFeedbackActive = true
                             }
                             .padding(vertical = 10.dp)
@@ -980,14 +988,14 @@ fun HomeDashboardScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DrlDirectLinkQrCode(url = directPortalUrl)
+                    DrlDirectLinkQrCode(url = localLanUrl)
                     Text(
-                        text = directPortalUrl,
+                        text = localLanUrl,
                         style = MaterialTheme.typography.labelLarge,
                         color = DrlElectricCyan
                     )
                     Text(
-                        text = "LAN Local: $localLanUrl",
+                        text = "Portal GitHub Pages: $directPortalUrl",
                         style = MaterialTheme.typography.labelSmall,
                         color = DrlTextSecondary
                     )

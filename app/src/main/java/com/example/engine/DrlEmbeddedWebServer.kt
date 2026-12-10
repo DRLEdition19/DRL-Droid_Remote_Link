@@ -145,14 +145,6 @@ object DrlEmbeddedWebServer {
                 }
 
                 path == "/api/status" -> {
-                    if (DrlVirtualDisplayEngine.activeInstances.value.isEmpty()) {
-                        DrlVirtualDisplayEngine.launchAppInVirtualDisplay(
-                            context = context,
-                            packageName = "com.whatsapp",
-                            appName = "WhatsApp Messenger",
-                            orientation = "PORTRAIT"
-                        )
-                    }
                     val telemetry = DrlDeviceTelemetryHelper.captureTelemetry(context, boundPort.get())
                     val instances = DrlVirtualDisplayEngine.activeInstances.value.values
                     val apps = DrlDeviceTelemetryHelper.scanLaunchableInstalledApps(context)
@@ -201,6 +193,7 @@ object DrlEmbeddedWebServer {
                         put("networkLatencyMs", telemetry.networkLatencyMs)
                         put("localIpAddress", telemetry.localIpAddress)
                         put("localServerPort", boundPort.get())
+                        put("accessibilityEnabled", telemetry.accessibilityEnabled)
                         put("activeDisplaysCount", instances.size)
                         put("sessions", sessionsArray)
                         put("apps", appsArray)
@@ -209,7 +202,7 @@ object DrlEmbeddedWebServer {
                 }
 
                 path == "/api/launch" -> {
-                    val pkg = params["pkg"] ?: "com.android.chrome"
+                    val pkg = params["pkg"] ?: "com.android.settings"
                     val name = params["name"] ?: pkg
                     val orientation = params["orientation"] ?: "PORTRAIT"
                     val instance = DrlVirtualDisplayEngine.launchAppInVirtualDisplay(
@@ -221,9 +214,13 @@ object DrlEmbeddedWebServer {
                     val res = JSONObject().apply {
                         put("ok", true)
                         put("sessionId", instance.sessionId)
+                        put("packageName", instance.packageName)
                         put("virtualDisplayId", instance.virtualDisplayId)
                         put("appName", instance.appName)
                         put("orientation", instance.orientation)
+                        put("currentFps", instance.currentFps)
+                        put("width", instance.width)
+                        put("height", instance.height)
                     }
                     sendJsonResponse(out, res.toString())
                 }

@@ -196,8 +196,34 @@ class DrlMainViewModel(
                 delay(5000L)
                 _telemetry.value = DrlDeviceTelemetryHelper.captureTelemetry(
                     appContext,
-                    DrlEmbeddedWebServer.DEFAULT_PORT
+                    DrlEmbeddedWebServer.getActivePort()
                 )
+            }
+        }
+
+        // Observa sessões criadas remotamente no Firestore por outros dispositivos para auto-iniciar o app no Host Android
+        viewModelScope.launch {
+            cloudSessionsState.collect { state ->
+                if (state is FirestoreStreamState.Success) {
+                    val currentLocalPkgs = DrlVirtualDisplayEngine.activeInstances.value.values.map { it.packageName }.toSet()
+                    state.data.forEach { remoteSession ->
+                        if (remoteSession.packageName.isNotBlank() &&
+                            remoteSession.sessionState == "STREAMING" &&
+                            remoteSession.packageName !in currentLocalPkgs
+                        ) {
+                            val cfg = _settings.value
+                            DrlVirtualDisplayEngine.launchAppInVirtualDisplay(
+                                context = appContext,
+                                packageName = remoteSession.packageName,
+                                appName = remoteSession.appName.ifBlank { remoteSession.packageName },
+                                orientation = remoteSession.orientation.ifBlank { "PORTRAIT" },
+                                resolutionPreset = cfg.videoResolution,
+                                targetFps = cfg.targetFps,
+                                bitrateMbps = cfg.bitrateMbps
+                            )
+                        }
+                    }
+                }
             }
         }
     }
