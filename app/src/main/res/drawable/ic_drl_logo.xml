@@ -2,44 +2,65 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Squircle Dark Obsidian Base -->
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <!-- Squircle Background (#090D16 -> #111827 with #1E293B border) -->
     <path
-        android:fillColor="#090D16"
-        android:pathData="M24,6 L84,6 C93.94,6 102,14.06 102,24 L102,84 C102,93.94 93.94,102 84,102 L24,102 C14.06,102 6,93.94 6,84 L6,24 C6,14.06 14.06,6 24,6 Z" />
-    <!-- Outer Neon Indigo Network Ring -->
+        android:fillColor="#0E1422"
+        android:strokeColor="#1E293B"
+        android:strokeWidth="3"
+        android:pathData="M64,8 L192,8 C222.9,8 248,33.1 248,64 L248,192 C248,222.9 222.9,248 192,248 L64,248 C33.1,248 8,222.9 8,192 L8,64 C8,33.1 33.1,8 64,8 Z" />
+
+    <!-- Subtle Outer Network Orbit Arcs (Indigo Neon & Electric Cyan) -->
     <path
         android:strokeColor="#6366F1"
-        android:strokeWidth="2.5"
-        android:pathData="M54,14 A40,40 0 1,1 53.9,14 Z" />
-    <!-- Wireless Transmission Waves Left & Right -->
-    <path
-        android:strokeColor="#00E5FF"
-        android:strokeWidth="3"
+        android:strokeWidth="3.5"
         android:strokeLineCap="round"
-        android:pathData="M24,38 A26,26 0 0,0 24,70 M18,32 A34,34 0 0,0 18,76 M84,38 A26,26 0 0,1 84,70 M90,32 A34,34 0 0,1 90,76" />
-    <!-- Virtual Smartphone Core Frame -->
-    <path
-        android:fillColor="#111827"
-        android:strokeColor="#00E5FF"
-        android:strokeWidth="3"
-        android:pathData="M37,22 L71,22 C74.31,22 77,24.69 77,28 L77,80 C77,83.31 74.31,86 71,86 L37,86 C33.69,86 31,83.31 31,80 L31,28 C31,24.69 33.69,22 37,22 Z" />
-    <!-- Top Speaker Notch -->
-    <path
-        android:strokeColor="#6366F1"
-        android:strokeWidth="2.5"
-        android:strokeLineCap="round"
-        android:pathData="M48,27 L60,27" />
-    <!-- Central Remote Stream Play Emblem -->
-    <path
-        android:fillColor="#00E5FF"
-        android:pathData="M48,35 L64,44 L48,53 Z" />
-    <!-- Geometric DRL Monogram Integrated Below -->
+        android:pathData="M52,94 C42,114 42,142 52,162 M204,94 C214,114 214,142 204,162" />
     <path
         android:strokeColor="#00E5FF"
+        android:strokeAlpha="0.65"
         android:strokeWidth="2.8"
         android:strokeLineCap="round"
+        android:pathData="M36,108 C29,121 29,135 36,148 M220,108 C227,121 227,135 220,148" />
+
+    <!-- Minimalist Smartphone / Virtual Window Frame (Electric Cyan) -->
+    <path
+        android:fillColor="#090D16"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="4.5"
+        android:pathData="M94,42 L162,42 C173,42 182,51 182,62 L182,194 C182,205 173,214 162,214 L94,214 C83,214 74,205 74,194 L74,62 C74,51 83,42 94,42 Z" />
+
+    <!-- Top Virtual Window Status Notch -->
+    <path
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M112,54 L144,54" />
+
+    <!-- Network Light Beams & Nodes (Indigo Neon) -->
+    <path
+        android:strokeColor="#6366F1"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M52,94 L88,112 M204,94 L168,112 M52,162 L88,146 M204,162 L168,146" />
+    <path
+        android:fillColor="#6366F1"
+        android:pathData="M52,94 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 M204,94 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 M52,162 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 M204,162 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+
+    <!-- Stylized Play / Remote Stream Core -->
+    <path
+        android:fillColor="#00363D"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="3.5"
         android:strokeLineJoin="round"
-        android:pathData="M36,62 L36,76 L41,76 C44.5,76 46.5,73.5 46.5,69 C46.5,64.5 44.5,62 41,62 Z M50,76 L50,62 L56,62 C58.5,62 60,63.5 60,66 C60,68.5 58.5,70 56,70 L50,70 M56,70 L60.5,76 M65,62 L65,76 L72,76" />
+        android:pathData="M112,96 L154,122 L112,148 Z" />
+
+    <!-- Stylized DRL Monogram -->
+    <path
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M96,170 L96,190 L103,190 C108,190 111,186 111,180 C111,174 108,170 103,170 Z M120,190 L120,170 L129,170 C133,170 135,172 135,176 C135,180 133,182 129,182 L120,182 M129,182 L136,190 M145,170 L145,190 L158,190" />
 </vector>

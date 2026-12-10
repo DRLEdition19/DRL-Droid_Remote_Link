@@ -355,19 +355,28 @@ class DrlMainViewModel(
 
     fun buildDirectWebAccessLink(): String {
         val snap = _telemetry.value
-        return "http://${snap.localIpAddress}:${snap.localServerPort}/?device=${snap.deviceId}"
+        return "${com.example.data.AppMetadata.OFFICIAL_WEB_PORTAL_URL}?device=${snap.deviceId}&host=${snap.localIpAddress}:${snap.localServerPort}&uid=${currentUserId.take(10)}"
     }
 
     fun buildCloudPortalAccessLink(): String {
+        return com.example.data.AppMetadata.OFFICIAL_WEB_PORTAL_URL
+    }
+
+    fun buildLocalLanWebAccessLink(): String {
         val snap = _telemetry.value
-        return "https://drl-remote.web.app/connect/${snap.deviceId}?uid=${currentUserId.take(10)}"
+        return "http://${snap.localIpAddress}:${snap.localServerPort}/?device=${snap.deviceId}"
+    }
+
+    fun buildLocalLoopbackWebLink(): String {
+        val snap = _telemetry.value
+        return "http://127.0.0.1:${snap.localServerPort}/?device=${snap.deviceId}"
     }
 
     private suspend fun syncHostTelemetryToFirestore() {
         val snap = _telemetry.value
         val cfg = _settings.value
         val activeCount = activeLocalInstances.value.size
-        val localUrl = "http://${snap.localIpAddress}:${snap.localServerPort}"
+        val localUrl = buildLocalLanWebAccessLink()
         val directUrl = buildDirectWebAccessLink()
 
         val node = DrlHostNode(

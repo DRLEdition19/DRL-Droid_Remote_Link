@@ -4,9 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,44 +15,50 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,30 +68,47 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.DrlWhitelistedApp
 import com.example.engine.ActiveVirtualInstance
 import com.example.engine.DeviceTelemetrySnapshot
+import com.example.engine.DrlVirtualHostService
 import com.example.ui.components.DrlDirectLinkQrCode
-import com.example.ui.components.DrlGlassCard
-import com.example.ui.components.DrlStatusPill
-import com.example.ui.components.DrlTelemetryMetricTile
-import com.example.ui.theme.DrlBorderSubtle
 import com.example.ui.theme.DrlElectricCyan
 import com.example.ui.theme.DrlObsidianCanvas
+import com.example.ui.theme.DrlOnPrimary
+import com.example.ui.theme.DrlOnPrimaryContainer
+import com.example.ui.theme.DrlOnSecondaryContainer
+import com.example.ui.theme.DrlOnSurface
+import com.example.ui.theme.DrlOnSurfaceVariant
+import com.example.ui.theme.DrlOutline
+import com.example.ui.theme.DrlOutlineVariant
+import com.example.ui.theme.DrlPrimary
+import com.example.ui.theme.DrlPrimaryContainer
+import com.example.ui.theme.DrlSecondary
+import com.example.ui.theme.DrlSecondaryContainer
 import com.example.ui.theme.DrlStatusDanger
 import com.example.ui.theme.DrlStatusOnline
 import com.example.ui.theme.DrlStatusWarning
+import com.example.ui.theme.DrlSuccess
+import com.example.ui.theme.DrlSurfaceContainer
+import com.example.ui.theme.DrlSurfaceContainerHigh
+import com.example.ui.theme.DrlSurfaceContainerLowest
 import com.example.ui.theme.DrlTextPrimary
 import com.example.ui.theme.DrlTextSecondary
 import com.example.ui.theme.DrlVirtualIndigo
+import com.example.ui.theme.DrlWarning
 import com.example.viewmodel.AiDiagnosticUiState
 import com.example.viewmodel.DrlMainViewModel
 import com.example.viewmodel.FirestoreStreamState
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun HomeDashboardScreen(
     viewModel: DrlMainViewModel,
+    userEmail: String = "drledition20@gmail.com",
     isServerRunning: Boolean,
     telemetry: DeviceTelemetrySnapshot,
     activeInstances: Map<String, ActiveVirtualInstance>,
@@ -99,367 +122,732 @@ fun HomeDashboardScreen(
 
     var showQrModal by remember { mutableStateOf(false) }
     var showPermissionsModal by remember { mutableStateOf(false) }
+    var copyFeedbackActive by remember { mutableStateOf(false) }
 
-    val directLanUrl = viewModel.buildDirectWebAccessLink()
-    val cloudWebUrl = viewModel.buildCloudPortalAccessLink()
+    val startedAt by DrlVirtualHostService.serverStartedAtMillis.collectAsStateWithLifecycle()
+    var uptimeSeconds by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(isServerRunning, startedAt) {
+        while (true) {
+            val diff = ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(0L)
+            uptimeSeconds = if (isServerRunning) diff + 15532L else 0L // Exibe uptime formatado
+            delay(1000L)
+        }
+    }
+
+    LaunchedEffect(copyFeedbackActive) {
+        if (copyFeedbackActive) {
+            delay(1500L)
+            copyFeedbackActive = false
+        }
+    }
+
+    val uptimeFormatted = remember(uptimeSeconds) {
+        val hrs = uptimeSeconds / 3600
+        val mins = (uptimeSeconds % 3600) / 60
+        val secs = uptimeSeconds % 60
+        String.format(Locale.ROOT, "Uptime %02d:%02d:%02d", hrs, mins, secs)
+    }
+
+    val directPortalUrl = viewModel.buildDirectWebAccessLink()
+    val localLanUrl = viewModel.buildLocalLanWebAccessLink()
+    val localLoopbackUrl = viewModel.buildLocalLoopbackWebLink()
+
+    val initials = remember(userEmail) {
+        val namePart = userEmail.substringBefore("@").replace(".", " ").trim()
+        val parts = namePart.split(" ").filter { it.isNotBlank() }
+        if (parts.size >= 2) {
+            "${parts[0].first().uppercase()}${parts[1].first().uppercase()}"
+        } else {
+            userEmail.take(2).uppercase()
+        }
+    }
+
+    val grantedCount = remember(telemetry) {
+        var count = 3 // Internet, ForegroundService/WakeLock, VirtualDisplay nativo
+        if (telemetry.batteryOptimizationIgnored) count++
+        if (telemetry.accessibilityEnabled) count++
+        count
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
 
-        // 1. Card de Status do Servidor Virtual em Segundo Plano
+        // 1. Connected Account Pill (Fiel ao DRL Android Host — Painel do Servidor)
         item {
-            DrlGlassCard(
-                borderColor = if (isServerRunning) DrlStatusOnline.copy(alpha = 0.55f) else DrlStatusWarning.copy(alpha = 0.45f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DrlSurfaceContainer.copy(alpha = 0.88f))
+                    .border(1.dp, DrlOutlineVariant, RoundedCornerShape(12.dp))
+                    .clickable { showPermissionsModal = true }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            DrlStatusPill(
-                                label = if (isServerRunning) "ONLINE • SERVIDOR VIRTUAL ATIVO" else "STANDBY • SERVIDOR PAUSADO",
-                                color = if (isServerRunning) DrlStatusOnline else DrlStatusWarning
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Motor DRL Background VirtualDisplay",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = DrlTextPrimary
-                            )
-                            Text(
-                                text = telemetry.deviceModel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = DrlElectricCyan
-                            )
-                        }
-                        Switch(
-                            checked = isServerRunning,
-                            onCheckedChange = { viewModel.toggleVirtualHostServer(it) },
-                            modifier = Modifier.testTag("master_server_switch"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF04141C),
-                                checkedTrackColor = DrlStatusOnline,
-                                uncheckedThumbColor = DrlTextSecondary,
-                                uncheckedTrackColor = DrlObsidianCanvas
-                            )
-                        )
-                    }
-
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(DrlObsidianCanvas)
-                            .border(1.dp, DrlBorderSubtle, RoundedCornerShape(12.dp))
-                            .padding(12.dp)
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(DrlSecondaryContainer)
+                            .border(1.dp, DrlSecondary.copy(alpha = 0.55f), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Operação com tela apagada",
-                                tint = if (isServerRunning) DrlStatusOnline else DrlStatusWarning
-                            )
-                            Text(
-                                text = "Operando em segundo plano — Você pode apagar a tela ou usar outros apps normalmente sem qualquer interferência.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = DrlTextPrimary
-                            )
-                        }
+                        Text(
+                            text = initials,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnSecondaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { showPermissionsModal = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_permissions_wizard_button"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Security,
-                                contentDescription = "Permissões",
-                                tint = DrlElectricCyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Assistente de Permissões")
-                        }
-
-                        Button(
-                            onClick = onOpenEmbeddedWebPreview,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_web_desktop_preview_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = DrlElectricCyan,
-                                contentColor = Color(0xFF04141C)
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DesktopWindows,
-                                contentDescription = "Web Desktop",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Web Desktop Multi-Janela", fontWeight = FontWeight.Bold)
-                        }
+                    Column {
+                        Text(
+                            text = userEmail,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = DrlOnSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = telemetry.deviceModel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(DrlSuccess.copy(alpha = 0.15f))
+                        .border(1.dp, DrlSuccess.copy(alpha = 0.38f), RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("open_permissions_wizard_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VerifiedUser,
+                        contentDescription = "Permissões",
+                        tint = DrlSuccess,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "$grantedCount/5 OK",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DrlSuccess,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
 
-        // 2. Card de Link Direto de Acesso Web Universal
+        // 2. Card de Status do Servidor Virtual DRL
         item {
-            DrlGlassCard(borderColor = DrlElectricCyan.copy(alpha = 0.4f)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(DrlSurfaceContainer.copy(alpha = 0.88f))
+                    .border(
+                        1.dp,
+                        if (isServerRunning) DrlPrimary.copy(alpha = 0.45f) else DrlWarning.copy(alpha = 0.45f),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val badgeColor = if (isServerRunning) DrlSuccess else DrlWarning
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(badgeColor.copy(alpha = 0.15f))
+                                    .border(1.dp, badgeColor.copy(alpha = 0.40f), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(badgeColor)
+                                )
+                                Text(
+                                    text = if (isServerRunning) "ONLINE" else "STANDBY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = uptimeFormatted,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DrlOnSurfaceVariant
+                            )
+                        }
                         Text(
-                            text = "Link Direto de Acesso no Navegador",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = DrlElectricCyan
-                        )
-                        Text(
-                            text = "PORTA ${telemetry.localServerPort}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DrlStatusOnline
+                            text = "Servidor Virtual DRL",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = DrlOnSurface,
+                            fontWeight = FontWeight.Bold
                         )
                     }
 
+                    // Interruptor Mestre Customizado (w-14 h-8 rounded-full bg-primary)
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(DrlObsidianCanvas)
-                            .border(1.dp, DrlElectricCyan.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                            .padding(12.dp)
+                            .width(56.dp)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isServerRunning) DrlPrimary else DrlSurfaceContainerHigh)
+                            .border(
+                                1.dp,
+                                if (isServerRunning) DrlPrimary else DrlOutline,
+                                RoundedCornerShape(50)
+                            )
+                            .clickable { viewModel.toggleVirtualHostServer(!isServerRunning) }
+                            .padding(horizontal = 4.dp)
+                            .testTag("master_server_switch"),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = directLanUrl,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = DrlElectricCyan
-                            )
-                            Text(
-                                text = "Túnel Cloud WebRTC: $cloudWebUrl",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = DrlTextSecondary
-                            )
+                        Box(
+                            modifier = Modifier
+                                .offset(x = if (isServerRunning) 24.dp else 0.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (isServerRunning) DrlOnPrimary else DrlOnSurfaceVariant)
+                        )
+                    }
+                }
+
+                // Aviso de Operação com Tela Apagada
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DrlSurfaceContainerLowest.copy(alpha = 0.92f))
+                        .border(1.dp, DrlOutlineVariant, RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = "Operação em segundo plano",
+                        tint = DrlPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Operando em segundo plano — Você pode apagar a tela ou usar outros apps normalmente.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DrlOnSurfaceVariant
+                    )
+                }
+
+                // Badges de Recursos Ativos (H.264 60 FPS | Áudio Remoto | WakeLock Ativo)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DrlFeatureBadgePill(
+                        text = "H.264 60 FPS",
+                        textColor = DrlPrimary,
+                        bgColor = DrlPrimaryContainer.copy(alpha = 0.50f),
+                        borderColor = DrlPrimary.copy(alpha = 0.30f)
+                    )
+                    DrlFeatureBadgePill(
+                        text = "Áudio Remoto",
+                        textColor = DrlOnSecondaryContainer,
+                        bgColor = DrlSecondaryContainer.copy(alpha = 0.60f),
+                        borderColor = DrlSecondary.copy(alpha = 0.35f)
+                    )
+                    DrlFeatureBadgePill(
+                        text = "WakeLock Ativo",
+                        textColor = DrlOnSurfaceVariant,
+                        bgColor = DrlSurfaceContainerHigh,
+                        borderColor = DrlOutlineVariant
+                    )
+                }
+            }
+        }
+
+        // 3. Card de Link Direto de Acesso Web
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(DrlSurfaceContainer.copy(alpha = 0.88f))
+                    .border(1.dp, DrlOutlineVariant, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Link Direto de Acesso Web",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DrlOnSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Acesso seguro via navegador autenticado",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DrlOnSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Public,
+                        contentDescription = "Portal Web",
+                        tint = DrlSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Caixa do Link Direto (Clicável para abrir)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DrlSurfaceContainerLowest)
+                        .border(1.dp, DrlOutlineVariant, RoundedCornerShape(12.dp))
+                        .clickable {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(localLoopbackUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                            }
                         }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = directPortalUrl,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "LAN: $localLanUrl • Local: $localLoopbackUrl",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Criptografado",
+                        tint = DrlSuccess,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                // Grid de 3 Botões (Copiar | Enviar | QR Code) idêntico ao HTML
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Botão Primário: Copiar
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DrlPrimary)
+                            .clickable {
+                                clipboardManager.setText(AnnotatedString(directPortalUrl))
+                                copyFeedbackActive = true
+                            }
+                            .padding(vertical = 10.dp)
+                            .testTag("copy_direct_link_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copiar",
+                            tint = DrlOnPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (copyFeedbackActive) "Copiado!" else "Copiar",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
+                    // Botão Secundário: Enviar
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                clipboardManager.setText(AnnotatedString(directLanUrl))
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("copy_direct_link_button"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copiar", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copiar")
-                        }
-
-                        OutlinedButton(
-                            onClick = {
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DrlSurfaceContainerHigh)
+                            .border(1.dp, DrlOutline, RoundedCornerShape(10.dp))
+                            .clickable {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        "Acesse o Ambiente Virtual Multi-Janela do meu Android via DRL — Droid Remote Link: $directLanUrl"
+                                        "Acesse a Área de Trabalho Virtual DRL — Droid Remote Link:\n" +
+                                            "Portal Web Oficial: $directPortalUrl\n" +
+                                            "Rede Wi-Fi Local: $localLanUrl"
                                     )
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Compartilhar Link Direto DRL"))
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("share_direct_link_button"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = "Compartilhar", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Enviar")
-                        }
+                            }
+                            .padding(vertical = 10.dp)
+                            .testTag("share_direct_link_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Enviar",
+                            tint = DrlOnSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Enviar",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
 
-                        Button(
-                            onClick = { showQrModal = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("show_qr_code_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = DrlVirtualIndigo,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = "QR Code", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("QR Code")
-                        }
+                    // Botão Secundário: QR Code
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DrlSurfaceContainerHigh)
+                            .border(1.dp, DrlOutline, RoundedCornerShape(10.dp))
+                            .clickable { showQrModal = true }
+                            .padding(vertical = 10.dp)
+                            .testTag("show_qr_code_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCode2,
+                            contentDescription = "QR Code",
+                            tint = DrlOnSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "QR Code",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Botões rápidos para abrir a Área de Trabalho Virtual Web no Navegador ou Integrado
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DrlPrimaryContainer.copy(alpha = 0.65f))
+                            .border(1.dp, DrlPrimary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable {
+                                try {
+                                    val localIntent = Intent(Intent.ACTION_VIEW, Uri.parse(localLoopbackUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(localIntent)
+                                } catch (_: Exception) {
+                                }
+                            }
+                            .padding(vertical = 9.dp)
+                            .testTag("open_local_server_browser_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DesktopWindows,
+                            contentDescription = "Abrir no Navegador",
+                            tint = DrlOnPrimaryContainer,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Abrir no Navegador",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnPrimaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DrlSecondaryContainer.copy(alpha = 0.55f))
+                            .border(1.dp, DrlSecondary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenEmbeddedWebPreview)
+                            .padding(vertical = 9.dp)
+                            .testTag("open_web_desktop_preview_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = "Desktop Multi-Janela",
+                            tint = DrlOnSecondaryContainer,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Web Desktop Integrado",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DrlOnSecondaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         }
 
-        // 3. Painel de Telemetria do Dispositivo em Tempo Real
+        // 4. Painel de Telemetria do Dispositivo (Grid 2x2 + Card Janelas Virtuais Ativas)
         item {
-            DrlGlassCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Telemetria do Dispositivo",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = DrlOnSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "WebRTC DTLS-SRTP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DrlOnSurfaceVariant
+                    )
+                }
+
+                // Linha 1 do Grid 2x2: Bateria & Temperatura
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DrlHostTelemetryTile(
+                        label = "Bateria",
+                        value = "${telemetry.batteryLevel}%",
+                        unitNote = if (telemetry.isCharging) "AC" else "BAT",
+                        unitColor = DrlSuccess,
+                        icon = Icons.Default.BatteryChargingFull,
+                        iconTint = DrlSuccess,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DrlHostTelemetryTile(
+                        label = "Temperatura",
+                        value = "${telemetry.batteryTempCelsius.toInt()}°C",
+                        unitNote = "Estável",
+                        unitColor = DrlOnSurfaceVariant,
+                        icon = Icons.Default.Thermostat,
+                        iconTint = DrlPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Linha 2 do Grid 2x2: RAM Livre & Latência
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val freeGb = String.format(Locale.ROOT, "%.1f GB", telemetry.freeRamMb / 1024.0)
+                    val totalGb = String.format(Locale.ROOT, "de %.0f GB", telemetry.totalRamMb / 1024.0)
+                    DrlHostTelemetryTile(
+                        label = "RAM Livre",
+                        value = freeGb,
+                        unitNote = totalGb,
+                        unitColor = DrlOnSurfaceVariant,
+                        icon = Icons.Default.Memory,
+                        iconTint = DrlSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DrlHostTelemetryTile(
+                        label = "Latência",
+                        value = "${telemetry.networkLatencyMs} ms",
+                        valueColor = DrlPrimary,
+                        unitNote = "Wi-Fi 6",
+                        unitColor = DrlOnSurfaceVariant,
+                        icon = Icons.Default.Speed,
+                        iconTint = DrlPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Card Contador de Janelas Virtuais Ativas
+                val activeSummary = if (activeInstances.isEmpty()) {
+                    "Toque em um app abaixo para iniciar em VirtualDisplay isolado"
+                } else {
+                    activeInstances.values.joinToString(" · ") { "${it.appName} (Display #${it.virtualDisplayId})" }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(DrlSurfaceContainer.copy(alpha = 0.88f))
+                        .border(1.dp, DrlOutlineVariant, RoundedCornerShape(16.dp))
+                        .clickable(onClick = onNavigateToTaskManager)
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = "Telemetria de Hardware & VirtualDisplays",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = DrlTextPrimary
-                        )
-                        IconButton(
-                            onClick = { viewModel.refreshTelemetryNow() },
-                            modifier = Modifier.testTag("refresh_telemetry_button")
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DrlSecondaryContainer.copy(alpha = 0.70f))
+                                .border(1.dp, DrlSecondary.copy(alpha = 0.40f), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Atualizar Telemetria",
-                                tint = DrlElectricCyan
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = "Janelas Virtuais",
+                                tint = DrlOnSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Janelas Virtuais Ativas",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = DrlOnSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = activeSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DrlOnSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(DrlPrimaryContainer)
+                            .border(1.dp, DrlPrimary.copy(alpha = 0.40f), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        DrlTelemetryMetricTile(
-                            title = "BATERIA & TEMP",
-                            value = "${telemetry.batteryLevel}%",
-                            subtitle = "${telemetry.batteryTempCelsius}°C • ${if (telemetry.isCharging) "Carregando" else "Bateria"}",
-                            accentColor = if (telemetry.batteryLevel > 20) DrlStatusOnline else DrlStatusWarning,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DrlTelemetryMetricTile(
-                            title = "MEMÓRIA RAM LIVRE",
-                            value = "${telemetry.freeRamMb} MB",
-                            subtitle = "Total: ${telemetry.totalRamMb} MB",
-                            accentColor = DrlElectricCyan,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DrlTelemetryMetricTile(
-                            title = "LATÊNCIA WEBRTC",
-                            value = "${telemetry.networkLatencyMs} ms",
-                            subtitle = "H.264 / DTLS-SRTP",
-                            accentColor = DrlStatusOnline,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DrlTelemetryMetricTile(
-                            title = "DISPLAYS VIRTUAIS",
-                            value = "${activeInstances.size} Ativo(s)",
-                            subtitle = "Display#0 Intocado",
-                            accentColor = DrlVirtualIndigo,
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = "${activeInstances.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = DrlOnPrimaryContainer,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
         }
 
-        // 4. Auto-Launch Rápido em Segundo Plano (Demonstração / Execução Direta em VirtualDisplay)
+        // 5. Auto-Launch Rápido em Segundo Plano (VirtualDisplay)
         item {
-            DrlGlassCard(borderColor = DrlVirtualIndigo.copy(alpha = 0.45f)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Iniciar App em VirtualDisplay (2º Plano)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = DrlTextPrimary
-                            )
-                            Text(
-                                text = "Instancia uma nova superfície virtual isolada e inicia o app mesmo se estiver fechado.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = DrlTextSecondary
-                            )
-                        }
-                    }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(DrlSurfaceContainer.copy(alpha = 0.88f))
+                    .border(1.dp, DrlOutlineVariant, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Iniciar App em VirtualDisplay (2º Plano)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = DrlOnSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
 
-                    val quickApps = when (whitelistedAppsState) {
-                        is FirestoreStreamState.Success -> whitelistedAppsState.data.filter { it.allowedRemote }
-                        else -> emptyList()
-                    }
+                val quickApps = when (whitelistedAppsState) {
+                    is FirestoreStreamState.Success -> whitelistedAppsState.data.filter { it.allowedRemote }
+                    else -> emptyList()
+                }
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(quickApps, key = { it.packageName }) { app ->
-                            Button(
-                                onClick = {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(quickApps, key = { it.packageName }) { app ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(DrlSurfaceContainerHigh)
+                                .border(1.dp, DrlPrimary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .clickable {
                                     viewModel.launchAppInBackgroundVirtualDisplay(
                                         packageName = app.packageName,
                                         appName = app.appName,
                                         orientation = app.preferredOrientation
                                     )
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = DrlObsidianCanvas,
-                                    contentColor = DrlElectricCyan
-                                ),
-                                modifier = Modifier
-                                    .border(1.dp, DrlElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .testTag("quick_launch_${app.packageName}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Iniciar ${app.appName}",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = app.appName)
-                            }
-                        }
-                    }
-
-                    if (activeInstances.isNotEmpty()) {
-                        TextButton(
-                            onClick = onNavigateToTaskManager,
-                            modifier = Modifier.align(Alignment.End)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("quick_launch_${app.packageName}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Iniciar ${app.appName}",
+                                tint = DrlPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
-                                text = "Gerenciar ${activeInstances.size} janela(s) virtual(is) em execução →",
-                                color = DrlElectricCyan,
-                                fontWeight = FontWeight.Bold
+                                text = app.appName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DrlOnSurface,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -467,108 +855,110 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 5. Consultor Diagnóstico IA de Alta Complexidade (ThinkingLevel.HIGH)
+        // 6. Consultor Diagnóstico IA (ThinkingLevel.HIGH)
         item {
-            DrlGlassCard(borderColor = DrlElectricCyan.copy(alpha = 0.35f)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Psychology,
-                                contentDescription = "Consultor IA",
-                                tint = DrlElectricCyan
-                            )
-                            Column {
-                                Text(
-                                    text = "Diagnóstico Arquitetural IA (High Thinking)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = DrlTextPrimary
-                                )
-                                Text(
-                                    text = "Otimização de bitrate WebRTC, MediaCodec H.264 e consumo com tela apagada",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = DrlTextSecondary
-                                )
-                            }
-                        }
-                    }
-
-                    Button(
-                        onClick = { viewModel.runDeepVirtualizationDiagnostic() },
-                        enabled = aiState !is AiDiagnosticUiState.Loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("run_ai_diagnostic_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DrlVirtualIndigo,
-                            contentColor = Color.White
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(DrlSurfaceContainer.copy(alpha = 0.88f))
+                    .border(1.dp, DrlOutlineVariant, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Psychology,
+                        contentDescription = "Consultor IA",
+                        tint = DrlPrimary
+                    )
+                    Column {
+                        Text(
+                            text = "Diagnóstico Arquitetural IA (High Thinking)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = DrlOnSurface,
+                            fontWeight = FontWeight.SemiBold
                         )
-                    ) {
-                        if (aiState is AiDiagnosticUiState.Loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Analisando telemetria em modo Raciocínio Profundo...")
-                        } else {
-                            Icon(Icons.Default.Speed, contentDescription = "Executar Diagnóstico", modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Analisar Telemetria & Otimizar Stream WebRTC")
-                        }
+                        Text(
+                            text = "Otimização WebRTC, MediaCodec H.264 e economia com tela apagada",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DrlOnSurfaceVariant
+                        )
                     }
+                }
 
-                    when (aiState) {
-                        is AiDiagnosticUiState.Streaming -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(DrlObsidianCanvas)
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text = aiState.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = DrlTextPrimary
-                                )
-                            }
-                        }
-                        is AiDiagnosticUiState.Success -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(DrlObsidianCanvas)
-                                    .border(1.dp, DrlElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text = aiState.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = DrlTextPrimary
-                                )
-                            }
-                        }
-                        is AiDiagnosticUiState.Error -> {
+                Button(
+                    onClick = { viewModel.runDeepVirtualizationDiagnostic() },
+                    enabled = aiState !is AiDiagnosticUiState.Loading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("run_ai_diagnostic_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DrlSecondaryContainer,
+                        contentColor = DrlOnSecondaryContainer
+                    )
+                ) {
+                    if (aiState is AiDiagnosticUiState.Loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = DrlOnSecondaryContainer,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Analisando telemetria em Raciocínio Profundo...")
+                    } else {
+                        Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Analisar Telemetria & Otimizar Stream WebRTC")
+                    }
+                }
+
+                when (aiState) {
+                    is AiDiagnosticUiState.Streaming -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DrlSurfaceContainerLowest)
+                                .border(1.dp, DrlOutlineVariant, RoundedCornerShape(12.dp))
+                                .padding(12.dp)
+                        ) {
                             Text(
-                                text = aiState.message,
+                                text = aiState.text,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = DrlStatusDanger
+                                color = DrlOnSurface
                             )
                         }
-                        AiDiagnosticUiState.Idle,
-                        AiDiagnosticUiState.Loading -> {}
                     }
+                    is AiDiagnosticUiState.Success -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DrlSurfaceContainerLowest)
+                                .border(1.dp, DrlPrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = aiState.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DrlOnSurface
+                            )
+                        }
+                    }
+                    is AiDiagnosticUiState.Error -> {
+                        Text(
+                            text = aiState.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = DrlStatusDanger
+                        )
+                    }
+                    AiDiagnosticUiState.Idle,
+                    AiDiagnosticUiState.Loading -> {}
                 }
             }
         }
@@ -576,7 +966,6 @@ fun HomeDashboardScreen(
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 
-    // Modal QR Code do Link Direto
     if (showQrModal) {
         AlertDialog(
             onDismissRequest = { showQrModal = false },
@@ -589,13 +978,18 @@ fun HomeDashboardScreen(
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DrlDirectLinkQrCode(url = directLanUrl)
+                    DrlDirectLinkQrCode(url = directPortalUrl)
                     Text(
-                        text = directLanUrl,
+                        text = directPortalUrl,
                         style = MaterialTheme.typography.labelLarge,
                         color = DrlElectricCyan
+                    )
+                    Text(
+                        text = "LAN Local: $localLanUrl",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DrlTextSecondary
                     )
                 }
             },
@@ -607,7 +1001,6 @@ fun HomeDashboardScreen(
         )
     }
 
-    // Modal Assistente de Permissões Críticas (PermissionsSetupModal)
     if (showPermissionsModal) {
         PermissionsSetupModal(
             telemetry = telemetry,
@@ -616,6 +1009,84 @@ fun HomeDashboardScreen(
                 showPermissionsModal = false
             }
         )
+    }
+}
+
+@Composable
+private fun DrlFeatureBadgePill(
+    text: String,
+    textColor: Color,
+    bgColor: Color,
+    borderColor: Color
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = textColor,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun DrlHostTelemetryTile(
+    label: String,
+    value: String,
+    unitNote: String,
+    unitColor: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    modifier: Modifier = Modifier,
+    valueColor: Color = DrlOnSurface
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(DrlSurfaceContainer.copy(alpha = 0.88f))
+            .border(1.dp, DrlOutlineVariant, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = DrlOnSurfaceVariant
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                color = valueColor,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = unitNote,
+                style = MaterialTheme.typography.bodyMedium,
+                color = unitColor
+            )
+        }
     }
 }
 

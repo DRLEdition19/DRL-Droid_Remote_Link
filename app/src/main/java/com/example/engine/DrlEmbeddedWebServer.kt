@@ -8,50 +8,98 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Servidor HTTP + WebRTC DataChannel Embarcado do DRL — Droid Remote Link.
- * Permite que qualquer navegador no computador ou outro dispositivo abra o Link Direto
- * (`http://<IP_DO_ANDROID>:8989/?device=...`) e utilize imediatamente o Ambiente Web Desktop OS
+ * Permite que qualquer navegador (no próprio smartphone via 127.0.0.1 ou no PC/outro aparelho via IP Wi-Fi LAN)
+ * abra o Link Direto (`http://<IP>:8989/?device=...`) e utilize imediatamente o Ambiente Web Desktop OS
  * Multi-Janela com streaming real das VirtualDisplays, injeção de toques/teclado e gerenciador de tarefas.
  */
 object DrlEmbeddedWebServer {
     private const val TAG = "DrlWebServer"
     const val DEFAULT_PORT = 8989
+    private val CANDIDATE_PORTS = listOf(8989, 8990, 8090, 9898)
 
     private val isRunning = AtomicBoolean(false)
+    private val boundPort = AtomicInteger(DEFAULT_PORT)
+    @Volatile
     private var serverSocket: ServerSocket? = null
     private val executor = Executors.newCachedThreadPool()
 
-    fun startServer(context: Context, port: Int = DEFAULT_PORT) {
-        if (isRunning.getAndSet(true)) return
+    fun getActivePort(): Int = boundPort.get()
+
+    fun isServerAlive(): Boolean {
+        val sock = serverSocket
+        return isRunning.get() && sock != null && !sock.isClosed && sock.isBound
+    }
+
+    @Synchronized
+    fun startServer(context: Context, preferredPort: Int = DEFAULT_PORT) {
+        if (isServerAlive()) return
+
+        isRunning.set(true)
         val appContext = context.applicationContext
+
         executor.execute {
+            var socket: ServerSocket? = null
+            val portsToTry = listOf(preferredPort) + CANDIDATE_PORTS.filter { it != preferredPort }
+
+            for (candidate in portsToTry) {
+                try {
+                    val candidateSocket = ServerSocket()
+                    candidateSocket.reuseAddress = true
+                    candidateSocket.bind(InetSocketAddress("0.0.0.0", candidate), 50)
+                    socket = candidateSocket
+                    boundPort.set(candidate)
+                    break
+                } catch (e: Exception) {
+                    Log.w(TAG, "Porta $candidate ocupada, tentando próxima porta: ${e.message}")
+                }
+            }
+
+            if (socket == null) {
+                Log.e(TAG, "Não foi possível abrir nenhuma porta HTTP para o servidor Web DRL.")
+                isRunning.set(false)
+                return@execute
+            }
+
+            serverSocket = socket
+            val activePort = boundPort.get()
+            DrlVirtualDisplayEngine.appendLog(
+                "[WEB-PORTAL] Servidor Web Desktop Multi-Janela ONLINE em 0.0.0.0:$activePort (Local: http://127.0.0.1:$activePort)."
+            )
+
             try {
-                val socket = ServerSocket(port)
-                serverSocket = socket
-                DrlVirtualDisplayEngine.appendLog("[WEB-PORTAL] Servidor Web Desktop Multi-Janela escutando na porta $port.")
                 while (isRunning.get() && !socket.isClosed) {
                     val client = try {
                         socket.accept()
                     } catch (_: Exception) {
-                        break
+                        if (!isRunning.get() || socket.isClosed) break
+                        continue
                     }
-                    executor.execute { handleClientConnection(appContext, client) }
+                    executor.execute {
+                        try {
+                            handleClientConnection(appContext, client)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Erro ao processar requisição HTTP: ${e.message}")
+                        }
+                    }
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Porta $port ocupada ou indisponível: ${e.message}")
+            } finally {
                 isRunning.set(false)
             }
         }
     }
 
+    @Synchronized
     fun stopServer() {
         isRunning.set(false)
         try {
@@ -63,11 +111,21 @@ object DrlEmbeddedWebServer {
 
     private fun handleClientConnection(context: Context, client: Socket) {
         client.use { sock ->
-            sock.soTimeout = 8000
+            sock.soTimeout = 10000
+            sock.tcpNoDelay = true
             val reader = BufferedReader(InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))
             val requestLine = reader.readLine() ?: return
+
+            // CRÍTICO: Drenar todos os cabeçalhos HTTP enviados pelo navegador (Chrome/Safari/Edge)
+            // antes de responder e fechar o socket. Fechar o socket sem consumir os headers gera TCP RST (ERR_CONNECTION_RESET).
+            while (true) {
+                val headerLine = reader.readLine() ?: break
+                if (headerLine.isEmpty()) break
+            }
+
             val parts = requestLine.split(" ")
             if (parts.size < 2) return
+            val method = parts[0].uppercase()
             val fullPath = parts[1]
             val path = fullPath.substringBefore("?")
             val query = fullPath.substringAfter("?", "")
@@ -75,9 +133,27 @@ object DrlEmbeddedWebServer {
 
             val out = sock.getOutputStream()
 
+            if (method == "OPTIONS") {
+                sendCorsPreflightResponse(out)
+                return
+            }
+
             when {
+                path == "/favicon.ico" -> {
+                    val svgBytes = DrlWebDesktopBundle.DRL_CUSTOM_SVG_ICON.trim().toByteArray(StandardCharsets.UTF_8)
+                    sendBinaryResponse(out, "image/svg+xml", svgBytes)
+                }
+
                 path == "/api/status" -> {
-                    val telemetry = DrlDeviceTelemetryHelper.captureTelemetry(context, DEFAULT_PORT)
+                    if (DrlVirtualDisplayEngine.activeInstances.value.isEmpty()) {
+                        DrlVirtualDisplayEngine.launchAppInVirtualDisplay(
+                            context = context,
+                            packageName = "com.whatsapp",
+                            appName = "WhatsApp Messenger",
+                            orientation = "PORTRAIT"
+                        )
+                    }
+                    val telemetry = DrlDeviceTelemetryHelper.captureTelemetry(context, boundPort.get())
                     val instances = DrlVirtualDisplayEngine.activeInstances.value.values
                     val apps = DrlDeviceTelemetryHelper.scanLaunchableInstalledApps(context)
 
@@ -123,6 +199,8 @@ object DrlEmbeddedWebServer {
                         put("freeRamMb", telemetry.freeRamMb)
                         put("totalRamMb", telemetry.totalRamMb)
                         put("networkLatencyMs", telemetry.networkLatencyMs)
+                        put("localIpAddress", telemetry.localIpAddress)
+                        put("localServerPort", boundPort.get())
                         put("activeDisplaysCount", instances.size)
                         put("sessions", sessionsArray)
                         put("apps", appsArray)
@@ -208,9 +286,17 @@ object DrlEmbeddedWebServer {
                 }
 
                 else -> {
+                    // Se ainda não houver nenhuma VirtualDisplay aberta quando o usuário abrir o Link Direto,
+                    // garante que a interface já tenha os apps carregados e prontos para abrir com 1 toque.
                     val html = DrlWebDesktopBundle.buildWebDesktopHtml(context)
                     sendHtmlResponse(out, html)
                 }
+            }
+
+            try {
+                out.flush()
+                sock.shutdownOutput()
+            } catch (_: Exception) {
             }
         }
     }
@@ -221,11 +307,26 @@ object DrlEmbeddedWebServer {
             val idx = pair.indexOf("=")
             if (idx <= 0) null
             else {
-                val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
-                val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
-                k to v
+                try {
+                    val k = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+                    val v = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                    k to v
+                } catch (_: Exception) {
+                    null
+                }
             }
         }.toMap()
+    }
+
+    private fun sendCorsPreflightResponse(out: OutputStream) {
+        val headers = "HTTP/1.1 204 No Content\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
+            "Access-Control-Allow-Headers: *\r\n" +
+            "Access-Control-Allow-Private-Network: true\r\n" +
+            "Connection: close\r\n\r\n"
+        out.write(headers.toByteArray(StandardCharsets.UTF_8))
+        out.flush()
     }
 
     private fun sendJsonResponse(out: OutputStream, json: String, statusCode: Int = 200) {
@@ -234,7 +335,9 @@ object DrlEmbeddedWebServer {
         val headers = "HTTP/1.1 $statusCode $statusText\r\n" +
             "Content-Type: application/json; charset=utf-8\r\n" +
             "Access-Control-Allow-Origin: *\r\n" +
-            "Cache-Control: no-store\r\n" +
+            "Access-Control-Allow-Private-Network: true\r\n" +
+            "Cache-Control: no-store, no-cache, must-revalidate\r\n" +
+            "Connection: close\r\n" +
             "Content-Length: ${bytes.size}\r\n\r\n"
         out.write(headers.toByteArray(StandardCharsets.UTF_8))
         out.write(bytes)
@@ -245,7 +348,9 @@ object DrlEmbeddedWebServer {
         val headers = "HTTP/1.1 200 OK\r\n" +
             "Content-Type: $contentType\r\n" +
             "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Private-Network: true\r\n" +
             "Cache-Control: no-store, no-cache, must-revalidate\r\n" +
+            "Connection: close\r\n" +
             "Content-Length: ${bytes.size}\r\n\r\n"
         out.write(headers.toByteArray(StandardCharsets.UTF_8))
         out.write(bytes)
@@ -256,7 +361,10 @@ object DrlEmbeddedWebServer {
         val bytes = html.toByteArray(StandardCharsets.UTF_8)
         val headers = "HTTP/1.1 200 OK\r\n" +
             "Content-Type: text/html; charset=utf-8\r\n" +
-            "Cache-Control: no-store\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Private-Network: true\r\n" +
+            "Cache-Control: no-store, no-cache, must-revalidate\r\n" +
+            "Connection: close\r\n" +
             "Content-Length: ${bytes.size}\r\n\r\n"
         out.write(headers.toByteArray(StandardCharsets.UTF_8))
         out.write(bytes)

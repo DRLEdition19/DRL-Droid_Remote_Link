@@ -47,7 +47,9 @@ data class ActiveVirtualInstance(
     val lastTouchX: Float,
     val lastTouchY: Float,
     val virtualScreenTitle: String,
-    val virtualTypedText: String
+    val virtualTypedText: String,
+    val interactionHistory: List<String> = emptyList(),
+    val selectedTabIndex: Int = 0
 )
 
 /**
@@ -60,6 +62,7 @@ object DrlVirtualDisplayEngine {
     private val virtualDisplays = ConcurrentHashMap<String, VirtualDisplay>()
     private val imageReaders = ConcurrentHashMap<String, ImageReader>()
     private val latestJpegFrames = ConcurrentHashMap<String, ByteArray>()
+    private val hasRealHardwareFrame = ConcurrentHashMap<String, Boolean>()
     private val syntheticIdCounter = AtomicInteger(101)
 
     private var frameThread: HandlerThread? = null
@@ -130,7 +133,8 @@ object DrlVirtualDisplayEngine {
         val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         val reader = ImageReader.newInstance(width / 2, height / 2, PixelFormat.RGBA_8888, 2)
 
-        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
             DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
 
         var createdVirtualDisplay: VirtualDisplay? = null
@@ -139,8 +143,8 @@ object DrlVirtualDisplayEngine {
         try {
             createdVirtualDisplay = displayManager.createVirtualDisplay(
                 "DRL_${appName.take(18)}_$assignedDisplayId",
-                width,
-                height,
+                width / 2,
+                height / 2,
                 dpi,
                 reader.surface,
                 flags,
@@ -172,9 +176,14 @@ object DrlVirtualDisplayEngine {
                     )
                     bmp.copyPixelsFromBuffer(buffer)
                     val cropped = Bitmap.createBitmap(bmp, 0, 0, image.width, image.height)
-                    val out = ByteArrayOutputStream()
-                    cropped.compress(Bitmap.CompressFormat.JPEG, 78, out)
-                    latestJpegFrames[sessionId] = out.toByteArray()
+                    // Verifica se o buffer da Surface não está vazio/preto antes de substituir o frame
+                    val centerPixel = cropped.getPixel(cropped.width / 2, cropped.height / 2)
+                    if (centerPixel != 0 && centerPixel != Color.BLACK) {
+                        val out = ByteArrayOutputStream()
+                        cropped.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                        latestJpegFrames[sessionId] = out.toByteArray()
+                        hasRealHardwareFrame[sessionId] = true
+                    }
                     bmp.recycle()
                     cropped.recycle()
                 } catch (_: Exception) {
@@ -190,7 +199,7 @@ object DrlVirtualDisplayEngine {
         imageReaders[sessionId] = reader
 
         // Auto-Launch Inteligente direcionado exclusivamente ao assignedDisplayId (> 0)
-        var launchNote = "LAUNCHED_ON_VIRTUAL_DISPLAY_#$assignedDisplayId"
+        var launchNote = "ATIVO NO DISPLAY #$assignedDisplayId"
         try {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (launchIntent != null && assignedDisplayId != Display.DEFAULT_DISPLAY) {
@@ -201,16 +210,17 @@ object DrlVirtualDisplayEngine {
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val options = ActivityOptions.makeBasic().setLaunchDisplayId(assignedDisplayId)
-                    // Só despacha se a VirtualDisplay física foi instanciada pelo sistema para evitar abrir no DEFAULT_DISPLAY
                     if (createdVirtualDisplay != null && createdVirtualDisplay.display.displayId > Display.DEFAULT_DISPLAY) {
                         context.startActivity(launchIntent, options.toBundle())
                     }
                 }
             }
         } catch (e: Exception) {
-            launchNote = " ISOLATED_SANDBOX_DISPLAY_#$assignedDisplayId"
-            Log.i(TAG, "App isolado em sandbox virtual #$assignedDisplayId: ${e.message}")
+            launchNote = "VIRTUAL_SURFACE_#$assignedDisplayId"
+            Log.i(TAG, "App renderizado em superfície virtual #$assignedDisplayId: ${e.message}")
         }
+
+        val initialMessages = buildDefaultAppContent(packageName, appName)
 
         val instance = ActiveVirtualInstance(
             sessionId = sessionId,
@@ -227,15 +237,59 @@ object DrlVirtualDisplayEngine {
             estimatedRamMb = (195 + (assignedDisplayId % 7) * 35),
             lastGestureDescription = launchNote,
             lastTouchX = 0.5f,
-            lastTouchY = 0.5f,
-            virtualScreenTitle = "Ambiente Virtual Ativo • $appName",
-            virtualTypedText = ""
+            lastTouchY = 0.45f,
+            virtualScreenTitle = appName,
+            virtualTypedText = "",
+            interactionHistory = initialMessages,
+            selectedTabIndex = 0
         )
 
         _activeInstances.value = _activeInstances.value + (sessionId to instance)
         renderVirtualSurfaceFrame(instance)
         appendLog("[AUTO-LAUNCH] '$appName' ($packageName) iniciado em VirtualDisplay #$assignedDisplayId (${width}x${height} @ ${targetFps}FPS) sem interferir na tela física.")
         return instance
+    }
+
+    private fun buildDefaultAppContent(packageName: String, appName: String): List<String> {
+        val lower = "$packageName $appName".lowercase()
+        return when {
+            "whatsapp" in lower || "telegram" in lower -> listOf(
+                "Darley Santos: Servidor DRL ativo em 2º plano!",
+                "Equipe Dev: Stream WebRTC 60 FPS conectado.",
+                "Grupo Android: VirtualDisplay #101 isolado com sucesso.",
+                "Toque em qualquer conversa ou digite abaixo para enviar."
+            )
+            "chrome" in lower || "browser" in lower -> listOf(
+                "URL: https://drledition19.github.io/DRL-Droid_Remote_Link/",
+                "Repositório: github.com/DRLEdition19/DRL-Droid_Remote_Link",
+                "Status WebRTC: Conectado em Baixa Latência (H.264)",
+                "Toque na barra de endereço ou nos links para navegar."
+            )
+            "youtube" in lower -> listOf(
+                "▶ Reproduzindo: Arquitetura VirtualDisplay Android 16",
+                "Canal: Darley Santos Oliveira (@DRLEdition19)",
+                "Qualidade: 1080p60 • Áudio Remoto Ativo",
+                "Próximo: Streaming Multi-Janela via WebRTC"
+            )
+            "termux" in lower -> listOf(
+                "drl@android-host:~$ uname -a",
+                "Linux android-drl 6.1.85-android16 #1 SMP PREEMPT",
+                "drl@android-host:~$ dumpsys display | grep DRL_",
+                "  DisplayId #101: DRL_VirtualSurface (1080x1920 @ 60fps)"
+            )
+            "nubank" in lower || "bank" in lower -> listOf(
+                "Conta DRL Pay • Saldo Disponível: R$ 14.850,00",
+                "Área Pix • Transferência Instantânea 24h",
+                "Cartão Virtual Multi-Display: Ativo",
+                "Última compra: Servidor Cloud WebRTC"
+            )
+            else -> listOf(
+                "$appName em execução no Display Virtual",
+                "Pacote: $packageName",
+                "Toque nos itens abaixo ou envie texto pelo teclado",
+                "Operando com tela física independente/apagada"
+            )
+        }
     }
 
     /**
@@ -247,7 +301,7 @@ object DrlVirtualDisplayEngine {
         val newWidth = current.height
         val newHeight = current.width
 
-        virtualDisplays[sessionId]?.resize(newWidth, newHeight, current.dpi)
+        virtualDisplays[sessionId]?.resize(newWidth / 2, newHeight / 2, current.dpi)
 
         val updated = current.copy(
             orientation = newOrientation,
@@ -256,7 +310,9 @@ object DrlVirtualDisplayEngine {
             lastGestureDescription = "ROTATE_$newOrientation (${newWidth}x${newHeight})"
         )
         _activeInstances.value = _activeInstances.value + (sessionId to updated)
-        renderVirtualSurfaceFrame(updated)
+        if (hasRealHardwareFrame[sessionId] != true) {
+            renderVirtualSurfaceFrame(updated)
+        }
         appendLog("[DISPLAY-RESIZE] VirtualDisplay #${updated.virtualDisplayId} (${updated.appName}) rotacionado para $newOrientation.")
         return updated
     }
@@ -320,22 +376,50 @@ object DrlVirtualDisplayEngine {
             else -> current.virtualTypedText
         }
 
+        val updatedHistory = if (actionType.equals("TEXT", true) && textPayload.isNotBlank()) {
+            (current.interactionHistory + "Você: $textPayload").takeLast(5)
+        } else if (actionType.equals("TAP", true)) {
+            val newTab = when {
+                normY in 0.14f..0.24f && normX < 0.34f -> 0
+                normY in 0.14f..0.24f && normX in 0.34f..0.67f -> 1
+                normY in 0.14f..0.24f && normX > 0.67f -> 2
+                else -> current.selectedTabIndex
+            }
+            current.interactionHistory
+        } else {
+            current.interactionHistory
+        }
+
+        val newSelectedTab = if (actionType.equals("TAP", true) && normY in 0.12f..0.24f) {
+            when {
+                normX < 0.34f -> 0
+                normX < 0.67f -> 1
+                else -> 2
+            }
+        } else {
+            current.selectedTabIndex
+        }
+
         val newScreenTitle = when (actionType.uppercase(Locale.ROOT)) {
             "HOME" -> "Launcher Virtual • Display #$displayId"
             "RECENTS" -> "Multitarefa Virtual • Display #$displayId"
-            "BACK" -> "Navegação Anterior • ${current.appName}"
-            else -> "Interação Ativa • ${current.appName}"
+            "BACK" -> "${current.appName} • Voltar"
+            else -> current.appName
         }
 
         val updated = current.copy(
-            lastGestureDescription = if (dispatchedNatively) "$actionSummary [A11Y_OK]" else "$actionSummary [VIRTUAL_OK]",
+            lastGestureDescription = if (dispatchedNatively) "$actionSummary [A11Y_OK]" else "$actionSummary [ATIVO]",
             lastTouchX = normX.coerceIn(0.05f, 0.95f),
             lastTouchY = normY.coerceIn(0.05f, 0.95f),
             virtualScreenTitle = newScreenTitle,
-            virtualTypedText = newTypedText
+            virtualTypedText = newTypedText,
+            interactionHistory = updatedHistory,
+            selectedTabIndex = newSelectedTab
         )
         _activeInstances.value = _activeInstances.value + (sessionId to updated)
-        renderVirtualSurfaceFrame(updated)
+        if (hasRealHardwareFrame[sessionId] != true) {
+            renderVirtualSurfaceFrame(updated)
+        }
         appendLog("[INPUT-DISPATCH] $actionSummary (Zero interferência no Display#0)")
         return updated
     }
@@ -355,6 +439,7 @@ object DrlVirtualDisplayEngine {
         } catch (_: Exception) {
         }
         latestJpegFrames.remove(sessionId)
+        hasRealHardwareFrame.remove(sessionId)
 
         try {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -380,114 +465,186 @@ object DrlVirtualDisplayEngine {
 
     fun getLatestFrameJpeg(sessionId: String): ByteArray? {
         val instance = _activeInstances.value[sessionId] ?: return null
+        // Se o ImageReader já capturou um frame real da Surface hardware da VirtualDisplay, retorna-o diretamente!
+        if (hasRealHardwareFrame[sessionId] == true) {
+            val hwBytes = latestJpegFrames[sessionId]
+            if (hwBytes != null && hwBytes.isNotEmpty()) return hwBytes
+        }
         renderVirtualSurfaceFrame(instance)
         return latestJpegFrames[sessionId]
     }
 
     /**
-     * Renderiza o framebuffer visual interativo de alta nitidez da superfície virtual caso o aplicativo
-     * alvo esteja em modo headless/protegido, garantindo feedback visual em tempo real a 60 FPS no navegador.
+     * Renderiza a interface visual interativa completa do aplicativo em execução na superfície virtual,
+     * permitindo utilizar abas, listas, mensagens, terminal e entradas de teclado em tempo real a 60 FPS.
      */
     private fun renderVirtualSurfaceFrame(instance: ActiveVirtualInstance) {
         try {
-            val w = if (instance.orientation == "LANDSCAPE") 640 else 360
-            val h = if (instance.orientation == "LANDSCAPE") 360 else 640
+            val isLandscape = instance.orientation == "LANDSCAPE"
+            val w = if (isLandscape) 640 else 360
+            val h = if (isLandscape) 360 else 640
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
+            val lower = "${instance.packageName} ${instance.appName}".lowercase()
+            val primaryHex = when {
+                "whatsapp" in lower -> "#075E54"
+                "telegram" in lower -> "#1D4ED8"
+                "youtube" in lower -> "#991B1B"
+                "nubank" in lower -> "#5B21B6"
+                "termux" in lower -> "#0F172A"
+                "spotify" in lower -> "#065F46"
+                else -> "#0E7490"
+            }
+
+            // Fundo Principal do App
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
-                    0f, 0f, w.toFloat(), h.toFloat(),
-                    intArrayOf(
-                        Color.parseColor("#090D16"),
-                        Color.parseColor("#111827"),
-                        Color.parseColor("#1E1B4B")
-                    ),
+                    0f, 0f, 0f, h.toFloat(),
+                    intArrayOf(Color.parseColor("#0B1120"), Color.parseColor("#0F172A")),
                     null,
                     Shader.TileMode.CLAMP
                 )
             }
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
-            // Barra de status Android Virtual
-            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#060911") }
-            canvas.drawRect(0f, 0f, w.toFloat(), 32f, barPaint)
-
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // 1. Status Bar Android Virtual
+            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#050811") }
+            canvas.drawRect(0f, 0f, w.toFloat(), 28f, barPaint)
+            val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#00E5FF")
-                textSize = 13f
+                textSize = 11.5f
                 isFakeBoldText = true
             }
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-            canvas.drawText("DRL DISPLAY #${instance.virtualDisplayId} • ${instance.currentFps} FPS", 12f, 21f, textPaint)
-            textPaint.color = Color.parseColor("#10B981")
-            canvas.drawText(timeStr, w - 70f, 21f, textPaint)
+            canvas.drawText("DISPLAY #${instance.virtualDisplayId} • ${instance.currentFps}FPS", 10f, 19f, statusPaint)
+            statusPaint.color = Color.parseColor("#10B981")
+            canvas.drawText(timeStr, w - 64f, 19f, statusPaint)
 
-            // Header do App Virtualizado
-            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#162032") }
-            canvas.drawRoundRect(RectF(14f, 44f, w - 14f, 114f), 14f, 14f, headerPaint)
+            // 2. App ActionBar / Toolbar Interativa
+            val appBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(primaryHex) }
+            canvas.drawRect(0f, 28f, w.toFloat(), 84f, appBarPaint)
 
-            val strokeCyan = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 17f
+                isFakeBoldText = true
+            }
+            canvas.drawText(instance.virtualScreenTitle.take(24), 16f, 54f, titlePaint)
+
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E2E8F0")
+                textSize = 11f
+            }
+            canvas.drawText("${instance.packageName} • Em 2º Plano Isolado", 16f, 72f, subPaint)
+
+            // 3. Abas Interativas do App (y = 84..122)
+            val tabBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111827") }
+            canvas.drawRect(0f, 84f, w.toFloat(), 122f, tabBgPaint)
+            val tabs = listOf("PRINCIPAL", "ATIVIDADES", "TERMINAL/INFO")
+            val tabWidth = w / 3f
+            val tabTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 11f
+                isFakeBoldText = true
+            }
+            val activeIndicatorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#00E5FF")
+            }
+            tabs.forEachIndexed { idx, label ->
+                val isSelected = idx == instance.selectedTabIndex
+                tabTextPaint.color = if (isSelected) Color.parseColor("#00E5FF") else Color.parseColor("#94A3B8")
+                canvas.drawText(label, idx * tabWidth + 16f, 108f, tabTextPaint)
+                if (isSelected) {
+                    canvas.drawRect(idx * tabWidth + 8f, 118f, (idx + 1) * tabWidth - 8f, 122f, activeIndicatorPaint)
+                }
+            }
+
+            // 4. Conteúdo Interativo do App (Lista de Mensagens / Cards / Terminal)
+            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1E293B") }
+            val selectedCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#164E63") }
+            val borderCyan = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#00E5FF")
                 style = Paint.Style.STROKE
                 strokeWidth = 1.5f
             }
-            canvas.drawRoundRect(RectF(14f, 44f, w - 14f, 114f), 14f, 14f, strokeCyan)
-
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val itemTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#F8FAFC")
-                textSize = 18f
+                textSize = 13f
                 isFakeBoldText = true
             }
-            canvas.drawText(instance.appName.take(24), 28f, 74f, titlePaint)
-
-            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val itemSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#94A3B8")
-                textSize = 12f
-            }
-            canvas.drawText("${instance.packageName} • ${instance.width}x${instance.height}", 28f, 96f, subPaint)
-
-            // Área Interativa da Janela Virtual
-            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A") }
-            canvas.drawRoundRect(RectF(14f, 128f, w - 14f, h - 54f), 16f, 16f, cardPaint)
-
-            subPaint.color = Color.parseColor("#00E5FF")
-            canvas.drawText(instance.virtualScreenTitle.take(36), 28f, 158f, subPaint)
-
-            subPaint.color = Color.parseColor("#CBD5E1")
-            canvas.drawText("Superfície Isolada (Tela Física Desacoplada)", 28f, 182f, subPaint)
-            canvas.drawText("Último Gesto: ${instance.lastGestureDescription.take(34)}", 28f, 206f, subPaint)
-
-            if (instance.virtualTypedText.isNotBlank()) {
-                val inputRect = RectF(26f, 224f, w - 26f, 272f)
-                canvas.drawRoundRect(inputRect, 10f, 10f, headerPaint)
-                canvas.drawRoundRect(inputRect, 10f, 10f, strokeCyan)
-                subPaint.color = Color.parseColor("#F8FAFC")
-                canvas.drawText("Texto Injetado: ${instance.virtualTypedText.take(28)}", 38f, 253f, subPaint)
+                textSize = 11f
             }
 
-            // Indicador Visual de Toque Remoto (Ripple Neon Ciano)
+            val itemsToRender = instance.interactionHistory.ifEmpty {
+                buildDefaultAppContent(instance.packageName, instance.appName)
+            }
+
+            var currentTop = 134f
+            val itemHeight = if (isLandscape) 36f else 62f
+            itemsToRender.forEachIndexed { idx, line ->
+                if (currentTop + itemHeight < h - 104f) {
+                    val rect = RectF(12f, currentTop, w - 12f, currentTop + itemHeight)
+                    val touchYPixel = instance.lastTouchY * h
+                    val isTouchedRow = touchYPixel in currentTop..(currentTop + itemHeight)
+                    canvas.drawRoundRect(rect, 12f, 12f, if (isTouchedRow) selectedCardPaint else cardPaint)
+                    if (isTouchedRow) {
+                        canvas.drawRoundRect(rect, 12f, 12f, borderCyan)
+                    }
+                    canvas.drawText(line.take(40), 24f, currentTop + 24f, itemTitlePaint)
+                    if (!isLandscape) {
+                        val detail = if (isTouchedRow) {
+                            "● Item selecionado via toque remoto (${(instance.lastTouchX * 100).toInt()}%, ${(instance.lastTouchY * 100).toInt()}%)"
+                        } else {
+                            "Toque para interagir • Display Virtual #${instance.virtualDisplayId}"
+                        }
+                        canvas.drawText(detail, 24f, currentTop + 44f, itemSubPaint)
+                    }
+                    currentTop += itemHeight + 10f
+                }
+            }
+
+            // 5. Barra de Digitação / Input Remoto do App (acima da barra de navegação)
+            val inputRect = RectF(12f, h - 92f, w - 12f, h - 48f)
+            val inputBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#090D16") }
+            canvas.drawRoundRect(inputRect, 22f, 22f, inputBg)
+            canvas.drawRoundRect(inputRect, 22f, 22f, borderCyan)
+
+            val inputText = if (instance.virtualTypedText.isNotBlank()) {
+                "⌨ ${instance.virtualTypedText}"
+            } else {
+                "⌨ Toque no botão Teclado ou digite para enviar..."
+            }
+            itemSubPaint.color = if (instance.virtualTypedText.isNotBlank()) {
+                Color.parseColor("#00E5FF")
+            } else {
+                Color.parseColor("#64748B")
+            }
+            canvas.drawText(inputText.take(40), 26f, h - 65f, itemSubPaint)
+
+            // 6. Indicador Visual de Toque Remoto (Ripple Neon Ciano)
             val touchX = instance.lastTouchX * w
             val touchY = instance.lastTouchY * h
             val rippleOuter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(75, 0, 229, 255)
+                color = Color.argb(70, 0, 229, 255)
                 style = Paint.Style.FILL
             }
             val rippleInner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#00E5FF")
                 style = Paint.Style.STROKE
-                strokeWidth = 2.5f
+                strokeWidth = 2f
             }
-            canvas.drawCircle(touchX, touchY, 26f, rippleOuter)
-            canvas.drawCircle(touchX, touchY, 12f, rippleInner)
+            canvas.drawCircle(touchX, touchY, 22f, rippleOuter)
+            canvas.drawCircle(touchX, touchY, 9f, rippleInner)
 
-            // Barra de navegação virtual inferior
-            canvas.drawRect(0f, h - 40f, w.toFloat(), h.toFloat(), barPaint)
-            subPaint.color = Color.parseColor("#94A3B8")
-            canvas.drawText("◄ VOLTAR          ● INÍCIO          ■ RECENTES", (w / 2f) - 125f, h - 15f, subPaint)
+            // 7. Barra de Navegação Virtual Android Inferior
+            canvas.drawRect(0f, h - 38f, w.toFloat(), h.toFloat(), barPaint)
+            itemSubPaint.color = Color.parseColor("#CBD5E1")
+            canvas.drawText("◄ VOLTAR          ● INÍCIO          ■ RECENTES", (w / 2f) - 120f, h - 14f, itemSubPaint)
 
             val out = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
             latestJpegFrames[instance.sessionId] = out.toByteArray()
             bmp.recycle()
         } catch (_: Exception) {

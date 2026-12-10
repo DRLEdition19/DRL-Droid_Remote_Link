@@ -46,7 +46,13 @@ object DrlDeviceTelemetryHelper {
         "#00E5FF", "#10B981", "#6366F1", "#3B82F6", "#F59E0B", "#EC4899", "#8B5CF6"
     )
 
-    fun captureTelemetry(context: Context, port: Int = 8989): DeviceTelemetrySnapshot {
+    fun captureTelemetry(context: Context, port: Int = DrlEmbeddedWebServer.getActivePort()): DeviceTelemetrySnapshot {
+        // Garante que o servidor HTTP embarcado esteja sempre rodando ao capturar telemetria
+        if (!DrlEmbeddedWebServer.isServerAlive()) {
+            DrlEmbeddedWebServer.startServer(context)
+        }
+        val activePort = DrlEmbeddedWebServer.getActivePort()
+
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: 85
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: 100
@@ -101,7 +107,7 @@ object DrlDeviceTelemetryHelper {
             totalRamMb = totalRamMb,
             networkLatencyMs = 11 + (System.currentTimeMillis() % 7).toInt(),
             localIpAddress = localIp,
-            localServerPort = port,
+            localServerPort = activePort,
             accessibilityEnabled = accessibilityActive,
             batteryOptimizationIgnored = ignoringBatteryOpt,
             overlayPermissionGranted = displayManagerAvailable
@@ -223,23 +229,57 @@ object DrlDeviceTelemetryHelper {
         }
     }
 
+    /**
+     * Resolve o endereço IPv4 priorizando interfaces Wi-Fi / LAN / Hotspot (wlan0, ap0, swlan0, eth0)
+     * e sub-redes locais (192.168.x.x, 172.16-31.x.x) acima de interfaces de dados móveis (rmnet, ccmni),
+     * pois IPs de operadora móvel possuem bloqueio CGNAT para conexões de entrada.
+     */
     fun resolveLocalIpv4Address(): String {
+        var bestWifiLanIp: String? = null
+        var fallbackPrivateIp: String? = null
+        var anyNonLoopbackIp: String? = null
+
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
             for (intf in interfaces) {
                 if (!intf.isUp || intf.isLoopback) continue
+                val ifaceName = intf.name.orEmpty().lowercase()
+                val isWifiOrHotspot = ifaceName.startsWith("wlan") ||
+                    ifaceName.startsWith("ap") ||
+                    ifaceName.startsWith("swlan") ||
+                    ifaceName.startsWith("rndis") ||
+                    ifaceName.startsWith("eth")
+                val isCellular = ifaceName.startsWith("rmnet") ||
+                    ifaceName.startsWith("ccmni") ||
+                    ifaceName.startsWith("pdp") ||
+                    ifaceName.startsWith("clat")
+
                 val addrs = intf.inetAddresses
                 for (addr in addrs) {
                     if (!addr.isLoopbackAddress && addr is Inet4Address) {
                         val ip = addr.hostAddress ?: continue
-                        if (!ip.startsWith("169.254.")) {
-                            return ip
+                        if (ip.startsWith("169.254.")) continue
+
+                        // Se for interface Wi-Fi ou Hotspot real, tem prioridade máxima
+                        if (isWifiOrHotspot && ip != "10.0.2.15") {
+                            bestWifiLanIp = ip
+                            break
+                        }
+                        if (!isCellular && (ip.startsWith("192.168.") || ip.startsWith("172."))) {
+                            if (fallbackPrivateIp == null) fallbackPrivateIp = ip
+                        }
+                        if (!isCellular && anyNonLoopbackIp == null && ip != "10.0.2.15") {
+                            anyNonLoopbackIp = ip
                         }
                     }
                 }
+                if (bestWifiLanIp != null) break
             }
         } catch (_: Exception) {
         }
-        return "127.0.0.1"
+
+        // Quando em emulador Android (10.0.2.15) ou apenas em dados móveis sem Wi-Fi, 127.0.0.1
+        // garante que o link abra instantaneamente no próprio navegador do dispositivo.
+        return bestWifiLanIp ?: fallbackPrivateIp ?: anyNonLoopbackIp ?: "127.0.0.1"
     }
 }

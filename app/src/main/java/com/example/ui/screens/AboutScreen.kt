@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,22 +13,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppMetadata
@@ -43,6 +53,8 @@ import com.example.ui.theme.DrlVirtualIndigo
 
 @Composable
 fun AboutScreen() {
+    val context = LocalContext.current
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -79,7 +91,7 @@ fun AboutScreen() {
             }
         }
 
-        // 2. Card Oficial do Desenvolvedor Criador (Darley Santos Oliveira)
+        // 2. Card Oficial do Desenvolvedor Criador (Darley Santos Oliveira - @DRLEdition19)
         item {
             DrlGlassCard(borderColor = DrlVirtualIndigo.copy(alpha = 0.55f)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -93,7 +105,7 @@ fun AboutScreen() {
                             tint = DrlElectricCyan
                         )
                         Text(
-                            text = "DESENVOLVEDOR OFICIAL & CRIADOR",
+                            text = "DESENVOLVEDOR OFICIAL & CRIADOR (${AppMetadata.DEVELOPER_GITHUB_HANDLE})",
                             style = MaterialTheme.typography.labelLarge,
                             color = DrlElectricCyan,
                             fontWeight = FontWeight.Bold
@@ -138,15 +150,66 @@ fun AboutScreen() {
                             color = DrlElectricCyan
                         )
                         Text(
-                            text = "GitHub: ${AppMetadata.DEVELOPER_GITHUB}",
+                            text = "GitHub Oficial: ${AppMetadata.DEVELOPER_GITHUB}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = DrlTextSecondary
+                            color = DrlTextPrimary
                         )
                         Text(
-                            text = "Portal Web: ${AppMetadata.DEVELOPER_PORTFOLIO}",
+                            text = "Portal Web (GitHub Pages): ${AppMetadata.OFFICIAL_WEB_PORTAL_URL}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = DrlTextSecondary
+                            color = DrlStatusOnline
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(AppMetadata.OFFICIAL_WEB_PORTAL_URL)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("about_open_web_portal_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = DrlElectricCyan,
+                                contentColor = Color(0xFF04141C)
+                            )
+                        ) {
+                            Icon(Icons.Default.DesktopWindows, contentDescription = "Portal Web", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Portal Web DRL", fontWeight = FontWeight.Bold)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(AppMetadata.DEVELOPER_GITHUB)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("about_open_github_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Code, contentDescription = "GitHub", tint = DrlElectricCyan, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Repositório GitHub")
+                        }
                     }
                 }
             }

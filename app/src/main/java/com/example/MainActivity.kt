@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,24 +26,17 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -63,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -79,9 +70,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.DrlGoogleAuthManager
 import com.example.auth.configureAppCheck
-import com.example.data.AppMetadata
 import com.example.data.DrlFirestoreRepository
-import com.example.ui.components.DrlStatusPill
 import com.example.ui.components.DrlVectorLogoBadge
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AppWhitelistScreen
@@ -90,14 +79,17 @@ import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TaskManagerScreen
 import com.example.ui.screens.WebDesktopPreviewScreen
-import com.example.ui.theme.DrlBorderSubtle
 import com.example.ui.theme.DrlElectricCyan
 import com.example.ui.theme.DrlObsidianCanvas
-import com.example.ui.theme.DrlStatusOnline
-import com.example.ui.theme.DrlStatusWarning
+import com.example.ui.theme.DrlOnSurface
+import com.example.ui.theme.DrlOnSurfaceVariant
+import com.example.ui.theme.DrlOutlineVariant
+import com.example.ui.theme.DrlPrimary
+import com.example.ui.theme.DrlPrimaryContainer
+import com.example.ui.theme.DrlSurface
 import com.example.ui.theme.DrlSurfaceCard
-import com.example.ui.theme.DrlTextPrimary
-import com.example.ui.theme.DrlTextSecondary
+import com.example.ui.theme.DrlSurfaceContainerHigh
+import com.example.ui.theme.DrlSurfaceContainerLow
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.DrlMainViewModel
 import com.google.firebase.Firebase
@@ -110,9 +102,9 @@ enum class DrlDestination(
     val title: String,
     val icon: ImageVector
 ) {
-    HOME("home_dashboard", "Início", Icons.Default.Dashboard),
+    HOME("home_dashboard", "Início", Icons.Default.Home),
     APPS("app_whitelist", "Apps", Icons.Default.Apps),
-    TASKS("task_manager", "Tarefas", Icons.Default.Memory),
+    TASKS("task_manager", "Tarefas", Icons.Default.Assignment),
     SETTINGS("settings", "Ajustes", Icons.Default.Settings),
     ABOUT("about", "Sobre", Icons.Default.Info)
 }
@@ -129,7 +121,7 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = DrlObsidianCanvas
+                    color = DrlSurface
                 ) {
                     DrlRootAppNavigation()
                 }
@@ -162,7 +154,7 @@ fun DrlRootAppNavigation() {
         key(uid) {
             DrlAuthenticatedHostWorkspace(
                 currentUserId = uid,
-                userEmail = user.email ?: "Conta Google DRL Conectada"
+                userEmail = user.email ?: "drledition20@gmail.com"
             )
         }
     }
@@ -177,7 +169,6 @@ fun DrlAuthenticatedHostWorkspace(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    // ViewModel keyed by currentUserId and configured with custom firestore_database_id
     val viewModel: DrlMainViewModel = viewModel(
         key = currentUserId,
         factory = viewModelFactory {
@@ -196,10 +187,9 @@ fun DrlAuthenticatedHostWorkspace(
         }
     )
 
-    // Solicita POST_NOTIFICATIONS no Android 13+ para a notificação discreta do ForegroundService
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { /* Continua normalmente */ }
+        onResult = { }
     )
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -216,7 +206,6 @@ fun DrlAuthenticatedHostWorkspace(
     var currentTab by rememberSaveable { mutableStateOf(DrlDestination.HOME) }
     var showWebDesktopPreview by rememberSaveable { mutableStateOf(false) }
 
-    // BackHandler para retornar à aba Início quando estiver em abas secundárias
     BackHandler(enabled = !showWebDesktopPreview && currentTab != DrlDestination.HOME) {
         currentTab = DrlDestination.HOME
     }
@@ -254,10 +243,7 @@ fun DrlAuthenticatedHostWorkspace(
         containerColor = DrlObsidianCanvas,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            DrlTopHeaderBar(
-                userEmail = userEmail,
-                isServerRunning = isServerRunning,
-                activeDisplayCount = activeInstances.size,
+            DrlHostTopAppBar(
                 onOpenWebPreview = { showWebDesktopPreview = true },
                 onNavigateSettings = { currentTab = DrlDestination.SETTINGS },
                 onNavigateAbout = { currentTab = DrlDestination.ABOUT }
@@ -265,52 +251,10 @@ fun DrlAuthenticatedHostWorkspace(
         },
         bottomBar = {
             if (!isExpandedScreen) {
-                NavigationBar(
-                    containerColor = DrlSurfaceCard,
-                    tonalElevation = 8.dp,
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
-                ) {
-                    DrlDestination.entries.forEach { dest ->
-                        val selected = currentTab == dest
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { currentTab = dest },
-                            modifier = Modifier.testTag("nav_tab_${dest.routeId}"),
-                            icon = {
-                                if (dest == DrlDestination.TASKS && activeInstances.isNotEmpty()) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = DrlElectricCyan,
-                                                contentColor = Color(0xFF04141C)
-                                            ) {
-                                                Text("${activeInstances.size}")
-                                            }
-                                        }
-                                    ) {
-                                        Icon(dest.icon, contentDescription = dest.title)
-                                    }
-                                } else {
-                                    Icon(dest.icon, contentDescription = dest.title)
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = dest.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color(0xFF04141C),
-                                selectedTextColor = DrlElectricCyan,
-                                indicatorColor = DrlElectricCyan,
-                                unselectedIconColor = DrlTextSecondary,
-                                unselectedTextColor = DrlTextSecondary
-                            )
-                        )
-                    }
-                }
+                DrlHostBottomNavigationBar(
+                    currentTab = currentTab,
+                    onSelectTab = { currentTab = it }
+                )
             }
         }
     ) { innerPadding ->
@@ -336,15 +280,14 @@ fun DrlAuthenticatedHostWorkspace(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Banner flutuante de confirmação de ações
                 AnimatedVisibility(visible = bannerMessage != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(DrlElectricCyan.copy(alpha = 0.16f))
-                            .border(1.dp, DrlElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DrlPrimaryContainer.copy(alpha = 0.70f))
+                            .border(1.dp, DrlElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                             .clickable { viewModel.dismissBanner() }
                             .padding(12.dp)
                     ) {
@@ -361,6 +304,7 @@ fun DrlAuthenticatedHostWorkspace(
                     when (currentTab) {
                         DrlDestination.HOME -> HomeDashboardScreen(
                             viewModel = viewModel,
+                            userEmail = userEmail,
                             isServerRunning = isServerRunning,
                             telemetry = telemetry,
                             activeInstances = activeInstances,
@@ -398,90 +342,181 @@ fun DrlAuthenticatedHostWorkspace(
     }
 }
 
+/**
+ * Top App Bar idêntica ao Design System DRL Android Host — Painel do Servidor:
+ * bg-surface-container-low/90 border-b border-outline-variant, ícone DRL squircle 40dp,
+ * título "DRL" + badge mono "HOST" + subtítulo "Droid Remote Link", e botões quadrados 36dp.
+ */
 @Composable
-private fun DrlTopHeaderBar(
-    userEmail: String,
-    isServerRunning: Boolean,
-    activeDisplayCount: Int,
+private fun DrlHostTopAppBar(
     onOpenWebPreview: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateAbout: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(DrlSurfaceCard)
-            .border(1.dp, DrlBorderSubtle)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .background(DrlSurfaceContainerLow.copy(alpha = 0.94f))
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            DrlVectorLogoBadge(size = 40.dp)
-            Column {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DrlVectorLogoBadge(size = 40.dp)
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "DRL",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = DrlOnSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(DrlPrimaryContainer.copy(alpha = 0.65f))
+                                .border(1.dp, DrlPrimary.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "HOST",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DrlPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     Text(
-                        text = AppMetadata.OFFICIAL_NAME,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = DrlElectricCyan,
-                        fontWeight = FontWeight.Bold
+                        text = "Droid Remote Link",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DrlOnSurfaceVariant
                     )
                 }
-                Text(
-                    text = userEmail,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = DrlTextSecondary
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DrlHeaderSquareIconButton(
+                    icon = Icons.Default.DesktopWindows,
+                    contentDescription = "Área de Trabalho Virtual Web",
+                    testTag = "header_web_desktop_button",
+                    onClick = onOpenWebPreview
+                )
+                DrlHeaderSquareIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = "Configurações do servidor",
+                    testTag = "header_settings_button",
+                    onClick = onNavigateSettings
+                )
+                DrlHeaderSquareIconButton(
+                    icon = Icons.Default.Info,
+                    contentDescription = "Sobre o aplicativo",
+                    testTag = "header_about_button",
+                    onClick = onNavigateAbout
                 )
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(DrlOutlineVariant)
+                .padding(top = 1.dp)
+        )
+    }
+}
 
+@Composable
+private fun DrlHeaderSquareIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(DrlSurfaceContainerHigh.copy(alpha = 0.85f))
+            .border(1.dp, DrlOutlineVariant, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = DrlOnSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+/**
+ * Bottom Navigation (5 abas obrigatórias: Início, Apps, Tarefas, Ajustes, Sobre)
+ * fiel ao layout grid-cols-5 bg-surface-container-low/95 border-t border-outline-variant.
+ */
+@Composable
+private fun DrlHostBottomNavigationBar(
+    currentTab: DrlDestination,
+    onSelectTab: (DrlDestination) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(DrlSurfaceContainerLow.copy(alpha = 0.96f))
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(DrlOutlineVariant)
+                .padding(top = 1.dp)
+        )
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            DrlStatusPill(
-                label = if (isServerRunning) "ONLINE ($activeDisplayCount)" else "STANDBY",
-                color = if (isServerRunning) DrlStatusOnline else DrlStatusWarning
-            )
-
-            IconButton(
-                onClick = onOpenWebPreview,
-                modifier = Modifier.testTag("header_web_desktop_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DesktopWindows,
-                    contentDescription = "Abrir Web Desktop Multi-Janela",
-                    tint = DrlElectricCyan
-                )
-            }
-
-            IconButton(
-                onClick = onNavigateSettings,
-                modifier = Modifier.testTag("header_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Configurações",
-                    tint = DrlTextPrimary
-                )
-            }
-
-            IconButton(
-                onClick = onNavigateAbout,
-                modifier = Modifier.testTag("header_about_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = "Sobre o DRL",
-                    tint = DrlTextPrimary
-                )
+            DrlDestination.entries.forEach { dest ->
+                val selected = currentTab == dest
+                val tintColor = if (selected) DrlPrimary else DrlOnSurfaceVariant
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSelectTab(dest) }
+                        .padding(vertical = 4.dp)
+                        .testTag("nav_tab_${dest.routeId}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = dest.icon,
+                        contentDescription = dest.title,
+                        tint = tintColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = dest.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tintColor,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
             }
         }
     }
