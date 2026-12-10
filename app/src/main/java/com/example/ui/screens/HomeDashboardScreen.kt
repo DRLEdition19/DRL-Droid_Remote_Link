@@ -115,14 +115,17 @@ fun HomeDashboardScreen(
     whitelistedAppsState: FirestoreStreamState<List<DrlWhitelistedApp>>,
     aiState: AiDiagnosticUiState,
     onOpenEmbeddedWebPreview: () -> Unit,
-    onNavigateToTaskManager: () -> Unit
+    onNavigateToTaskManager: () -> Unit,
+    onNavigateToApps: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
     var showQrModal by remember { mutableStateOf(false) }
     var showPermissionsModal by remember { mutableStateOf(false) }
+    var showNoActiveStreamModal by remember { mutableStateOf(false) }
     var copyFeedbackActive by remember { mutableStateOf(false) }
+    val hasActiveRealStream = activeInstances.isNotEmpty()
 
     val startedAt by DrlVirtualHostService.serverStartedAtMillis.collectAsStateWithLifecycle()
     var uptimeSeconds by remember { mutableLongStateOf(0L) }
@@ -392,6 +395,57 @@ fun HomeDashboardScreen(
                         borderColor = DrlOutlineVariant
                     )
                 }
+
+                val isMediaProjectionActive by viewModel.isMediaProjectionGranted.collectAsStateWithLifecycle()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isMediaProjectionActive) DrlSuccess.copy(alpha = 0.14f)
+                            else DrlWarning.copy(alpha = 0.14f)
+                        )
+                        .border(
+                            1.dp,
+                            if (isMediaProjectionActive) DrlSuccess.copy(alpha = 0.45f)
+                            else DrlWarning.copy(alpha = 0.45f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { viewModel.requestMediaProjectionOnly() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("toggle_media_projection_capture_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isMediaProjectionActive) {
+                                "Isolamento de App Único (60 FPS): ATIVO"
+                            } else {
+                                "Ativar Captura Isolada de App Único (60 FPS)"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isMediaProjectionActive) DrlSuccess else DrlWarning,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isMediaProjectionActive) {
+                                "Somente a janela do app selecionado é transmitida. Tela inteira, notificações e outros apps ficam bloqueados."
+                            } else {
+                                "Toque para autorizar (no Android 14+, selecione 'Um único app'; no Android 10–13, mantenha a Acessibilidade DRL ativa para isolamento)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DrlOnSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = if (isMediaProjectionActive) "REATIVAR" else "ATIVAR",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isMediaProjectionActive) DrlSuccess else DrlPrimary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
             }
         }
 
@@ -432,20 +486,28 @@ fun HomeDashboardScreen(
                     )
                 }
 
-                // Caixa do Link Direto (Clicável para abrir)
+                // Caixa do Link Direto (Somente abre quando houver um app real em transmissão)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(DrlSurfaceContainerLowest)
-                        .border(1.dp, DrlOutlineVariant, RoundedCornerShape(12.dp))
+                        .border(
+                            1.dp,
+                            if (hasActiveRealStream) DrlSuccess.copy(alpha = 0.55f) else DrlWarning.copy(alpha = 0.55f),
+                            RoundedCornerShape(12.dp)
+                        )
                         .clickable {
-                            try {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(localLoopbackUrl)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            if (hasActiveRealStream) {
+                                try {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(localLoopbackUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
                                 }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
+                            } else {
+                                showNoActiveStreamModal = true
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -453,32 +515,49 @@ fun HomeDashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = localLanUrl,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = DrlPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Mesmo Aparelho: $localLoopbackUrl",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DrlSuccess
-                        )
-                        Text(
-                            text = "Portal GitHub: $directPortalUrl",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DrlOnSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (hasActiveRealStream) {
+                            Text(
+                                text = "TRANSMISSÃO ATIVA (${activeInstances.size} app(s)) — LINK LIBERADO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DrlSuccess,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = localLanUrl,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = DrlPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Portal GitHub Pages: $directPortalUrl",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DrlOnSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Text(
+                                text = "LINK BLOQUEADO — NENHUM APP REAL SENDO TRANSMITIDO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DrlWarning,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Inicie qualquer aplicativo real abaixo ou na aba 'Apps' para liberar a abertura da página no navegador / GitHub Pages.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DrlOnSurfaceVariant
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Criptografado",
-                        tint = DrlSuccess,
-                        modifier = Modifier.size(16.dp)
+                        imageVector = if (hasActiveRealStream) Icons.Default.CheckCircle else Icons.Default.Lock,
+                        contentDescription = if (hasActiveRealStream) "Liberado" else "Bloqueado",
+                        tint = if (hasActiveRealStream) DrlSuccess else DrlWarning,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -487,15 +566,19 @@ fun HomeDashboardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Botão Primário: Copiar Link Direto do Servidor (funciona em outros dispositivos na rede)
+                    // Botão Primário: Copiar Link Direto (somente quando houver app sendo transmitido)
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(DrlPrimary)
+                            .background(if (hasActiveRealStream) DrlPrimary else DrlSurfaceContainerHigh)
                             .clickable {
-                                clipboardManager.setText(AnnotatedString(localLanUrl))
-                                copyFeedbackActive = true
+                                if (hasActiveRealStream) {
+                                    clipboardManager.setText(AnnotatedString(localLanUrl))
+                                    copyFeedbackActive = true
+                                } else {
+                                    showNoActiveStreamModal = true
+                                }
                             }
                             .padding(vertical = 10.dp)
                             .testTag("copy_direct_link_button"),
@@ -505,14 +588,14 @@ fun HomeDashboardScreen(
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Copiar",
-                            tint = DrlOnPrimary,
+                            tint = if (hasActiveRealStream) DrlOnPrimary else DrlOnSurfaceVariant,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (copyFeedbackActive) "Copiado!" else "Copiar",
                             style = MaterialTheme.typography.labelSmall,
-                            color = DrlOnPrimary,
+                            color = if (hasActiveRealStream) DrlOnPrimary else DrlOnSurfaceVariant,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -525,16 +608,20 @@ fun HomeDashboardScreen(
                             .background(DrlSurfaceContainerHigh)
                             .border(1.dp, DrlOutline, RoundedCornerShape(10.dp))
                             .clickable {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "Acesse a Área de Trabalho Virtual DRL — Droid Remote Link:\n" +
-                                            "Portal Web Oficial: $directPortalUrl\n" +
-                                            "Rede Wi-Fi Local: $localLanUrl"
-                                    )
+                                if (hasActiveRealStream) {
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "Acesse a Área de Trabalho Virtual DRL — Droid Remote Link:\n" +
+                                                "Link Direto na Rede: $localLanUrl\n" +
+                                                "Portal GitHub Pages: $directPortalUrl"
+                                        )
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, "Compartilhar Link Direto DRL"))
+                                } else {
+                                    showNoActiveStreamModal = true
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "Compartilhar Link Direto DRL"))
                             }
                             .padding(vertical = 10.dp)
                             .testTag("share_direct_link_button"),
@@ -563,7 +650,13 @@ fun HomeDashboardScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(DrlSurfaceContainerHigh)
                             .border(1.dp, DrlOutline, RoundedCornerShape(10.dp))
-                            .clickable { showQrModal = true }
+                            .clickable {
+                                if (hasActiveRealStream) {
+                                    showQrModal = true
+                                } else {
+                                    showNoActiveStreamModal = true
+                                }
+                            }
                             .padding(vertical = 10.dp)
                             .testTag("show_qr_code_button"),
                         horizontalArrangement = Arrangement.Center,
@@ -585,7 +678,7 @@ fun HomeDashboardScreen(
                     }
                 }
 
-                // Botões rápidos para abrir a Área de Trabalho Virtual Web no Navegador ou Integrado
+                // Botões rápidos para abrir a Área de Trabalho Virtual Web no Navegador ou GitHub Pages
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -597,12 +690,16 @@ fun HomeDashboardScreen(
                             .background(DrlPrimaryContainer.copy(alpha = 0.65f))
                             .border(1.dp, DrlPrimary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                             .clickable {
-                                try {
-                                    val localIntent = Intent(Intent.ACTION_VIEW, Uri.parse(localLoopbackUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (hasActiveRealStream) {
+                                    try {
+                                        val localIntent = Intent(Intent.ACTION_VIEW, Uri.parse(localLoopbackUrl)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(localIntent)
+                                    } catch (_: Exception) {
                                     }
-                                    context.startActivity(localIntent)
-                                } catch (_: Exception) {
+                                } else {
+                                    showNoActiveStreamModal = true
                                 }
                             }
                             .padding(vertical = 9.dp)
@@ -631,7 +728,13 @@ fun HomeDashboardScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(DrlSecondaryContainer.copy(alpha = 0.55f))
                             .border(1.dp, DrlSecondary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenEmbeddedWebPreview)
+                            .clickable {
+                                if (hasActiveRealStream) {
+                                    onOpenEmbeddedWebPreview()
+                                } else {
+                                    showNoActiveStreamModal = true
+                                }
+                            }
                             .padding(vertical = 9.dp)
                             .testTag("open_web_desktop_preview_button"),
                         horizontalArrangement = Arrangement.Center,
@@ -1015,6 +1118,42 @@ fun HomeDashboardScreen(
             onDismiss = {
                 viewModel.refreshTelemetryNow()
                 showPermissionsModal = false
+            }
+        )
+    }
+
+    if (showNoActiveStreamModal) {
+        AlertDialog(
+            onDismissRequest = { showNoActiveStreamModal = false },
+            containerColor = DrlObsidianCanvas,
+            titleContentColor = DrlWarning,
+            title = {
+                Text("Nenhum App Real Sendo Transmitido", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    text = "O link do GitHub Pages e o Portal Web Desktop somente podem ser abertos quando houver pelo menos um aplicativo Android real em execução e sendo transmitido. Vá até a aba 'Apps' (ou toque em um dos apps da lista rápida) para iniciar a transmissão primeiro.",
+                    color = DrlOnSurface
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showNoActiveStreamModal = false
+                        onNavigateToApps()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DrlPrimary,
+                        contentColor = DrlOnPrimary
+                    )
+                ) {
+                    Text("Escolher App na Aba Apps", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNoActiveStreamModal = false }) {
+                    Text("Fechar", color = DrlOnSurfaceVariant)
+                }
             }
         )
     }

@@ -128,6 +128,16 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        com.example.engine.DrlVirtualDisplayEngine.isHostActivityInForeground = true
+    }
+
+    override fun onPause() {
+        com.example.engine.DrlVirtualDisplayEngine.isHostActivityInForeground = false
+        super.onPause()
+    }
 }
 
 @Composable
@@ -203,6 +213,36 @@ fun DrlAuthenticatedHostWorkspace(
         }
     }
 
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val granted = result.resultCode == android.app.Activity.RESULT_OK && result.data != null
+        viewModel.onMediaProjectionPermissionResult(
+            granted = granted,
+            resultCode = result.resultCode,
+            resultData = result.data
+        )
+    }
+
+    val pendingProjectionRequest by viewModel.pendingProjectionLaunchRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingProjectionRequest) {
+        if (pendingProjectionRequest != null) {
+            try {
+                val mpManager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+                val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    // Android 14+: habilita explicitamente a seleção de "Um único app" (Single-App Screen Sharing)
+                    val config = android.media.projection.MediaProjectionConfig.createConfigForUserChoice()
+                    mpManager.createScreenCaptureIntent(config)
+                } else {
+                    mpManager.createScreenCaptureIntent()
+                }
+                mediaProjectionLauncher.launch(captureIntent)
+            } catch (_: Exception) {
+                viewModel.onMediaProjectionPermissionResult(false, android.app.Activity.RESULT_CANCELED, null)
+            }
+        }
+    }
+
     var currentTab by rememberSaveable { mutableStateOf(DrlDestination.HOME) }
     var showWebDesktopPreview by rememberSaveable { mutableStateOf(false) }
 
@@ -244,7 +284,13 @@ fun DrlAuthenticatedHostWorkspace(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             DrlHostTopAppBar(
-                onOpenWebPreview = { showWebDesktopPreview = true },
+                onOpenWebPreview = {
+                    if (activeInstances.isNotEmpty()) {
+                        showWebDesktopPreview = true
+                    } else {
+                        currentTab = DrlDestination.APPS
+                    }
+                },
                 onNavigateSettings = { currentTab = DrlDestination.SETTINGS },
                 onNavigateAbout = { currentTab = DrlDestination.ABOUT }
             )
@@ -311,7 +357,8 @@ fun DrlAuthenticatedHostWorkspace(
                             whitelistedAppsState = whitelistedAppsState,
                             aiState = aiState,
                             onOpenEmbeddedWebPreview = { showWebDesktopPreview = true },
-                            onNavigateToTaskManager = { currentTab = DrlDestination.TASKS }
+                            onNavigateToTaskManager = { currentTab = DrlDestination.TASKS },
+                            onNavigateToApps = { currentTab = DrlDestination.APPS }
                         )
                         DrlDestination.APPS -> AppWhitelistScreen(
                             viewModel = viewModel,
@@ -334,7 +381,10 @@ fun DrlAuthenticatedHostWorkspace(
                                 )
                             }
                         )
-                        DrlDestination.ABOUT -> AboutScreen()
+                        DrlDestination.ABOUT -> AboutScreen(
+                            hasActiveStream = activeInstances.isNotEmpty(),
+                            onNavigateToApps = { currentTab = DrlDestination.APPS }
+                        )
                     }
                 }
             }

@@ -164,6 +164,8 @@ object DrlEmbeddedWebServer {
                                 put("bitrateKbps", inst.bitrateKbps)
                                 put("estimatedRamMb", inst.estimatedRamMb)
                                 put("lastGestureDescription", inst.lastGestureDescription)
+                                put("appLive", DrlVirtualDisplayEngine.isSessionAppCurrentlyLive(inst.sessionId))
+                                put("isolationMode", DrlVirtualDisplayEngine.getSessionIsolationStatus(inst.sessionId))
                             }
                         )
                     }
@@ -234,6 +236,7 @@ object DrlEmbeddedWebServer {
                     val ey = params["ey"]?.toFloatOrNull() ?: y
                     val text = params["text"] ?: ""
                     val updated = DrlVirtualDisplayEngine.dispatchRemoteInputToDisplay(
+                        context = context,
                         sessionId = sessionId,
                         actionType = action,
                         normX = x,
@@ -245,6 +248,15 @@ object DrlEmbeddedWebServer {
                     val res = JSONObject().apply {
                         put("ok", updated != null)
                         put("lastGesture", updated?.lastGestureDescription ?: "NONE")
+                    }
+                    sendJsonResponse(out, res.toString())
+                }
+
+                path == "/api/focus" -> {
+                    val sessionId = params["sessionId"] ?: ""
+                    val focused = DrlVirtualDisplayEngine.focusSessionApp(context, sessionId)
+                    val res = JSONObject().apply {
+                        put("ok", focused)
                     }
                     sendJsonResponse(out, res.toString())
                 }

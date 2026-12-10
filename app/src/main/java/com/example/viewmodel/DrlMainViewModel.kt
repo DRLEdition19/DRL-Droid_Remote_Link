@@ -125,8 +125,18 @@ class DrlMainViewModel(
 
     // --- 2. Estado Local do Dispositivo, Servidor e VirtualDisplays ---
     val isServerRunning: StateFlow<Boolean> = DrlVirtualHostService.isServerRunning
+    val isMediaProjectionGranted: StateFlow<Boolean> = DrlVirtualDisplayEngine.isMediaProjectionGranted
     val activeLocalInstances: StateFlow<Map<String, ActiveVirtualInstance>> = DrlVirtualDisplayEngine.activeInstances
     val engineLogs: StateFlow<List<String>> = DrlVirtualDisplayEngine.engineLogs
+
+    data class PendingProjectionLaunchRequest(
+        val packageName: String,
+        val appName: String,
+        val orientation: String
+    )
+
+    private val _pendingProjectionLaunchRequest = MutableStateFlow<PendingProjectionLaunchRequest?>(null)
+    val pendingProjectionLaunchRequest: StateFlow<PendingProjectionLaunchRequest?> = _pendingProjectionLaunchRequest.asStateFlow()
 
     private val _telemetry = MutableStateFlow(
         DrlDeviceTelemetryHelper.captureTelemetry(appContext, DrlEmbeddedWebServer.DEFAULT_PORT)
@@ -251,7 +261,60 @@ class DrlMainViewModel(
         }
     }
 
+    fun requestMediaProjectionOnly() {
+        _pendingProjectionLaunchRequest.value = PendingProjectionLaunchRequest(
+            packageName = "",
+            appName = "",
+            orientation = "PORTRAIT"
+        )
+    }
+
     fun launchAppInBackgroundVirtualDisplay(
+        packageName: String,
+        appName: String,
+        orientation: String = "PORTRAIT"
+    ) {
+        if (!DrlVirtualDisplayEngine.isMediaProjectionActive()) {
+            _pendingProjectionLaunchRequest.value = PendingProjectionLaunchRequest(
+                packageName = packageName,
+                appName = appName,
+                orientation = orientation
+            )
+            return
+        }
+        executeRealAppLaunchAndSync(packageName, appName, orientation)
+    }
+
+    fun onMediaProjectionPermissionResult(
+        granted: Boolean,
+        resultCode: Int,
+        resultData: android.content.Intent?
+    ) {
+        val pending = _pendingProjectionLaunchRequest.value
+        _pendingProjectionLaunchRequest.value = null
+
+        if (granted && resultData != null) {
+            DrlVirtualHostService.startMediaProjectionSession(
+                context = appContext,
+                resultCode = resultCode,
+                resultData = resultData,
+                targetPackage = pending?.packageName.orEmpty(),
+                targetAppName = pending?.appName.orEmpty(),
+                targetOrientation = pending?.orientation ?: "PORTRAIT"
+            )
+            if (pending != null && pending.packageName.isNotBlank()) {
+                executeRealAppLaunchAndSync(pending.packageName, pending.appName, pending.orientation)
+            } else {
+                _statusBannerMessage.value = "Captura de pixels reais via MediaProjection (60 FPS) ativada com sucesso!"
+            }
+        } else if (pending != null && pending.packageName.isNotBlank()) {
+            // Caso o usuário cancele o diálogo, ainda inicia o app real e tenta capturar via AccessibilityService (Android 11+)
+            executeRealAppLaunchAndSync(pending.packageName, pending.appName, pending.orientation)
+            _statusBannerMessage.value = "Aviso: Confirme 'Iniciar agora' na captura de tela do Android para transmitir os pixels reais em 60 FPS."
+        }
+    }
+
+    private fun executeRealAppLaunchAndSync(
         packageName: String,
         appName: String,
         orientation: String = "PORTRAIT"
@@ -266,7 +329,7 @@ class DrlMainViewModel(
             targetFps = currentSettings.targetFps,
             bitrateMbps = currentSettings.bitrateMbps
         )
-        _statusBannerMessage.value = "'$appName' iniciado no Display Virtual #${instance.virtualDisplayId} sem interferir na tela física!"
+        _statusBannerMessage.value = "'$appName' iniciado e transmitindo interface real (Display #${instance.virtualDisplayId})!"
 
         viewModelScope.launch {
             val session = DrlVirtualSession(
@@ -298,6 +361,7 @@ class DrlMainViewModel(
         textPayload: String = ""
     ) {
         val updated = DrlVirtualDisplayEngine.dispatchRemoteInputToDisplay(
+            context = appContext,
             sessionId = sessionId,
             actionType = actionType,
             normX = normX,

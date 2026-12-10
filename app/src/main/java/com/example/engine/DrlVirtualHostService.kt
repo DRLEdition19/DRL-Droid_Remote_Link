@@ -1,5 +1,6 @@
 package com.example.engine
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,8 +23,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * ForegroundService Persistente do DRL — Droid Remote Link.
- * Mantém o servidor de virtualização, codificadores e o portal Web Desktop Multi-Janela ativos
- * mesmo com a tela física do smartphone totalmente apagada ou bloqueada, usando:
+ * Mantém o servidor de virtualização, codificadores MediaProjection (60 FPS) e o portal Web Desktop Multi-Janela ativos
+ * mesmo com a tela física do smartphone apagada ou bloqueada, usando:
+ * - ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION | FOREGROUND_SERVICE_TYPE_DATA_SYNC
  * - PowerManager.PARTIAL_WAKE_LOCK
  * - WifiManager.WifiLock (WIFI_MODE_FULL_LOW_LATENCY)
  */
@@ -39,7 +41,7 @@ class DrlVirtualHostService : Service() {
         DrlEmbeddedWebServer.startServer(applicationContext)
         _isServerRunning.value = true
         _serverStartedAtMillis.value = System.currentTimeMillis()
-        DrlVirtualDisplayEngine.appendLog("[HOST-ONLINE] ForegroundService iniciado com PARTIAL_WAKE_LOCK e WifiLock Low-Latency (Pronto para Tela Apagada).")
+        DrlVirtualDisplayEngine.appendLog("[HOST-ONLINE] ForegroundService iniciado com PARTIAL_WAKE_LOCK e WifiLock Low-Latency.")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -49,18 +51,66 @@ class DrlVirtualHostService : Service() {
         }
 
         val notification = buildPersistentNotification()
+        val isMediaProjectionRequest = intent?.action == ACTION_START_MEDIA_PROJECTION
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
+                val fgsType = if (isMediaProjectionRequest || DrlVirtualDisplayEngine.isMediaProjectionActive()) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                } else {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
+                }
+                startForeground(NOTIFICATION_ID, notification, fgsType)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Aviso ao iniciar ForegroundService: ${e.message}")
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        if (isMediaProjectionRequest && intent != null) {
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+            @Suppress("DEPRECATION")
+            val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+            } else {
+                intent.getParcelableExtra(EXTRA_RESULT_DATA)
+            }
+
+            if (resultData != null) {
+                val targetPkg = intent.getStringExtra(EXTRA_TARGET_PACKAGE).orEmpty()
+                val targetName = intent.getStringExtra(EXTRA_TARGET_APP_NAME).orEmpty()
+                val targetOrientation = intent.getStringExtra(EXTRA_TARGET_ORIENTATION) ?: "PORTRAIT"
+
+                val activated = DrlVirtualDisplayEngine.activateHardwareMediaProjection(
+                    context = applicationContext,
+                    resultCode = resultCode,
+                    resultData = resultData,
+                    preferredTargetPackage = targetPkg
+                )
+
+                if (activated && targetPkg.isNotBlank()) {
+                    DrlVirtualDisplayEngine.launchAppInVirtualDisplay(
+                        context = applicationContext,
+                        packageName = targetPkg,
+                        appName = targetName.ifBlank { targetPkg },
+                        orientation = targetOrientation
+                    )
+                }
+            }
         }
 
         _isServerRunning.value = true
@@ -85,7 +135,7 @@ class DrlVirtualHostService : Service() {
                 "DRL::VirtualDisplayHostCpuWakeLock"
             ).apply {
                 setReferenceCounted(false)
-                acquire(12 * 60 * 60 * 1000L) // Até 12h contínuas com tela apagada
+                acquire(12 * 60 * 60 * 1000L)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Falha ao adquirir PARTIAL_WAKE_LOCK: ${e.message}")
@@ -151,7 +201,7 @@ class DrlVirtualHostService : Service() {
 
         val activeCount = DrlVirtualDisplayEngine.activeInstances.value.size
         val contentText = if (activeCount > 0) {
-            "$activeCount janela(s) virtual(is) ativa(s) • Operando com tela apagada sem interferência."
+            "$activeCount app(s) real(is) em transmissão 60 FPS • Operando em segundo plano."
         } else {
             getString(R.string.fgs_notification_content)
         }
@@ -170,7 +220,14 @@ class DrlVirtualHostService : Service() {
         private const val TAG = "DrlVirtualHostService"
         private const val CHANNEL_ID = "drl_virtual_host_channel"
         private const val NOTIFICATION_ID = 202601
+
         const val ACTION_STOP_SERVER = "com.example.engine.STOP_DRL_SERVER"
+        const val ACTION_START_MEDIA_PROJECTION = "com.example.engine.START_DRL_MEDIA_PROJECTION"
+        const val EXTRA_RESULT_CODE = "extra_result_code"
+        const val EXTRA_RESULT_DATA = "extra_result_data"
+        const val EXTRA_TARGET_PACKAGE = "extra_target_package"
+        const val EXTRA_TARGET_APP_NAME = "extra_target_app_name"
+        const val EXTRA_TARGET_ORIENTATION = "extra_target_orientation"
 
         private val _isServerRunning = MutableStateFlow(false)
         val isServerRunning: StateFlow<Boolean> = _isServerRunning.asStateFlow()
@@ -194,6 +251,33 @@ class DrlVirtualHostService : Service() {
                 _isServerRunning.value = true
                 _serverStartedAtMillis.value = System.currentTimeMillis()
                 DrlEmbeddedWebServer.startServer(context.applicationContext)
+            }
+        }
+
+        fun startMediaProjectionSession(
+            context: Context,
+            resultCode: Int,
+            resultData: Intent,
+            targetPackage: String = "",
+            targetAppName: String = "",
+            targetOrientation: String = "PORTRAIT"
+        ) {
+            val intent = Intent(context, DrlVirtualHostService::class.java).apply {
+                action = ACTION_START_MEDIA_PROJECTION
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, resultData)
+                putExtra(EXTRA_TARGET_PACKAGE, targetPackage)
+                putExtra(EXTRA_TARGET_APP_NAME, targetAppName)
+                putExtra(EXTRA_TARGET_ORIENTATION, targetOrientation)
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Falha ao iniciar FGS de MediaProjection: ${e.message}", e)
             }
         }
 

@@ -5,10 +5,8 @@ import com.example.data.AppMetadata
 
 /**
  * Empacotador Oficial do Cliente Web Desktop Multi-Janela do DRL — Droid Remote Link.
- * Implementa 100% a identidade visual Cyber-Minimalist Dark Glassmorphism e transmite
- * a tela interativa real dos aplicativos em execução no Android via /api/frame,
- * com sincronização automática de sessões entre dispositivos (/api/status) e injeção
- * real de toque, swipe/rolagem, teclado e navegação (/api/input).
+ * A página somente abre e libera a Área de Trabalho Virtual quando houver pelo menos um
+ * aplicativo Android REAL em execução e sendo transmitido ativamente pelo Host (`data.sessions.length > 0`).
  */
 object DrlWebDesktopBundle {
 
@@ -134,10 +132,44 @@ object DrlWebDesktopBundle {
   </style>
 </head>
 <body class="bg-surface text-on-surface font-body antialiased selection:bg-primary/30 selection:text-on-surface">
-  <div class="min-h-screen flex flex-col justify-between bg-surface relative overflow-x-hidden">
 
-    <!-- Subtle Technical Grid Backdrop -->
-    <div class="pointer-events-none fixed inset-0 opacity-20" style="background-image: radial-gradient(#334155 1px, transparent 1px); background-size: 28px 28px;"></div>
+  <!-- Subtle Technical Grid Backdrop -->
+  <div class="pointer-events-none fixed inset-0 opacity-20" style="background-image: radial-gradient(#334155 1px, transparent 1px); background-size: 28px 28px;"></div>
+
+  <!-- BLOQUEIO DE SEGURANÇA: Somente libera e abre a página quando houver um App Real sendo transmitido -->
+  <div id="transmissionGateOverlay" class="min-h-screen flex items-center justify-center p-gutter-lg relative z-40">
+    <div class="max-w-lg w-full rounded-lg bg-surface-container/95 backdrop-blur-xl border border-warning/50 p-gutter-xl shadow-2xl space-y-5 text-center">
+      <div class="flex justify-center">
+        <img src="$DRL_LOGO_BASE64" alt="DRL" class="w-16 h-16 rounded-lg border border-primary/40 shadow-lg">
+      </div>
+      <div class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-warning/15 border border-warning/40 text-warning font-mono text-mono-sm">
+        <span class="w-2 h-2 rounded-full bg-warning animate-pulse"></span>
+        <span id="gateStatusBadge">AGUARDANDO TRANSMISSÃO DE APP REAL NO ANDROID</span>
+      </div>
+      <div class="space-y-2">
+        <h1 class="font-headline text-headline-md text-on-surface">Página Bloqueada — Nenhum Aplicativo Real Sendo Transmitido</h1>
+        <p class="font-body text-body-md text-on-surface-variant">
+          O link do GitHub Pages e o DRL Web Desktop OS somente abrem a área de trabalho quando houver pelo menos um aplicativo Android real em execução e sendo transmitido pelo servidor Host.
+        </p>
+      </div>
+      <div class="rounded-md bg-surface-container-lowest border border-outline-variant p-gutter-md text-left space-y-2 font-body text-body-sm text-on-surface-variant">
+        <div class="font-label text-label-sm text-primary uppercase">Como liberar o acesso imediatamente:</div>
+        <div>1. No seu smartphone Android, abra o app <strong>DRL — Droid Remote Link</strong>.</div>
+        <div>2. Acesse a aba <strong>Apps</strong> (ou a seção <em>Iniciar App em VirtualDisplay</em> na tela inicial).</div>
+        <div>3. Toque em qualquer aplicativo instalado para iniciar a transmissão real.</div>
+        <div>4. Assim que o aplicativo real iniciar no celular, esta página será liberada automaticamente.</div>
+      </div>
+      <div id="gateDirectHostBox" class="hidden pt-2">
+        <a id="gateDirectHostBtn" href="#" class="inline-flex items-center justify-center gap-2 w-full px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg">
+          <span class="material-symbols-outlined text-[18px]">bolt</span>
+          <span>Abrir Transmissão Ativa no Servidor Android</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ÁREA DE TRABALHO VIRTUAL (Oculta até que exista pelo menos 1 app real em transmissão) -->
+  <div id="webDesktopWorkspace" class="hidden min-h-screen flex flex-col justify-between bg-surface relative overflow-x-hidden">
 
     <!-- Top Session Strip -->
     <header class="relative z-20 px-gutter-lg lg:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md border-b border-outline-variant bg-surface-container-low/85 backdrop-blur-xl">
@@ -150,19 +182,15 @@ object DrlWebDesktopBundle {
       </div>
 
       <div class="flex flex-wrap items-center gap-gutter-md">
-        <a id="directHostBridgeBtn" href="#" class="hidden items-center gap-1 px-gutter-md py-gutter-xs rounded-full bg-primary text-on-primary font-label text-label-sm">
-          <span class="material-symbols-outlined text-[15px]">bolt</span>
-          <span>Conectar Direto ao Host Android na Rede</span>
-        </a>
         <span role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-success/15 border border-success/40 text-success font-mono text-mono-sm tabular-nums">
           <span class="w-2 h-2 rounded-full bg-success animate-pulse" aria-hidden="true"></span>
-          <span id="topTunnelBadge">STREAMING EM TEMPO REAL · ${telemetry.networkLatencyMs}ms</span>
+          <span id="topTunnelBadge">APP REAL EM TRANSMISSÃO · ${telemetry.networkLatencyMs}ms</span>
         </span>
         <span class="font-mono text-mono-sm text-on-surface-variant hidden sm:inline">Toque direto na tela do app habilitado</span>
       </div>
     </header>
 
-    <!-- Popup Menu Iniciar: Apps DRL (Gaveta de Aplicativos Android) -->
+    <!-- Popup Menu Iniciar: Apps DRL -->
     <div id="appsDrawerPopup" class="hidden fixed bottom-16 left-4 z-50 w-80 max-w-[92vw] rounded-lg bg-surface-container/95 backdrop-blur-xl border border-primary/50 shadow-2xl p-gutter-md">
       <div class="flex items-center justify-between pb-gutter-sm mb-gutter-sm border-b border-outline-variant">
         <div>
@@ -177,13 +205,10 @@ object DrlWebDesktopBundle {
     </div>
 
     <!-- Desktop Multi-Window Canvas -->
-    <main id="desktopWindowsGrid" class="relative z-10 flex-1 p-gutter-md lg:p-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg lg:gap-gutter-xl items-start">
-      <!-- Renderizado dinamicamente por renderDesktopWindows() -->
-    </main>
+    <main id="desktopWindowsGrid" class="relative z-10 flex-1 p-gutter-md lg:p-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg lg:gap-gutter-xl items-start"></main>
 
     <!-- Barra de Tarefas Inferior (Taskbar) -->
     <footer class="sticky bottom-0 z-30 bg-surface-container-low/95 backdrop-blur-xl border-t border-outline-variant px-gutter-md lg:px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
-      <!-- Left: Menu Iniciar DRL + Busca Rápida -->
       <div class="flex items-center gap-gutter-md">
         <button onclick="toggleAppsDrawer()" type="button" class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded bg-primary-container border border-primary/40 text-on-primary-container font-label text-label-lg hover:bg-primary/20 transition-colors duration-state-change">
           <img src="$DRL_LOGO_BASE64" alt="" class="w-6 h-6 rounded-sm">
@@ -196,10 +221,8 @@ object DrlWebDesktopBundle {
         </div>
       </div>
 
-      <!-- Center: Abas das Janelas Abertas -->
       <div id="taskbarWindowTabs" class="flex items-center gap-gutter-sm overflow-x-auto"></div>
 
-      <!-- Right: System Tray (Telemetria do Celular + Modais) -->
       <div class="flex items-center gap-gutter-md">
         <div class="flex items-center gap-gutter-md px-gutter-md py-gutter-xs rounded bg-surface-container border border-outline-variant font-mono text-mono-sm tabular-nums">
           <span class="inline-flex items-center gap-gutter-xs text-success">
@@ -232,7 +255,7 @@ object DrlWebDesktopBundle {
         <div class="flex items-center justify-between border-b border-outline-variant pb-gutter-sm">
           <div>
             <h3 class="font-headline text-headline-md text-on-surface">Gerenciador de Tarefas Remoto</h3>
-            <p class="font-mono text-mono-sm text-on-surface-variant">Processos Android ativos e transmitindo em tempo real</p>
+            <p class="font-mono text-mono-sm text-on-surface-variant">Processos Android reais transmitindo em tempo real</p>
           </div>
           <button onclick="toggleModal('taskManagerModal')" class="text-on-surface-variant hover:text-on-surface">✕</button>
         </div>
@@ -260,10 +283,6 @@ object DrlWebDesktopBundle {
           <div class="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant flex justify-between items-center">
             <span>Injeção de Toque & Swipe na Tela</span>
             <span class="font-mono text-mono-sm text-success">Clique/Arraste Direto na Imagem</span>
-          </div>
-          <div class="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant flex justify-between items-center">
-            <span>Sincronização Multi-Dispositivo</span>
-            <span class="font-mono text-mono-sm text-primary">Ativa (1.5s Polling + Auto-Launch)</span>
           </div>
         </div>
       </div>
@@ -296,7 +315,6 @@ object DrlWebDesktopBundle {
   </div>
 
   <script>
-    // Resolução inteligente do endereço do Servidor Android Host (mesma origem ou parâmetro ?host=IP:PORTA)
     const urlParams = new URLSearchParams(window.location.search);
     const hostParam = urlParams.get('host');
     const deviceParam = urlParams.get('device') || '';
@@ -308,30 +326,24 @@ object DrlWebDesktopBundle {
       return '';
     }
 
-    // Se aberto via GitHub Pages (HTTPS) com parâmetro ?host=IP:8989, exibe botão de redirecionamento direto para o Host LAN
-    if (hostParam && window.location.protocol === 'https:') {
-      const bridgeBtn = document.getElementById('directHostBridgeBtn');
-      if (bridgeBtn) {
-        bridgeBtn.href = 'http://' + hostParam + '/?device=' + encodeURIComponent(deviceParam);
-        bridgeBtn.classList.remove('hidden');
-        bridgeBtn.classList.add('inline-flex');
-      }
-    }
-
-    let availableApps = [
-      { packageName: 'com.google.android.calendar', appName: 'Google Calendar', category: 'Produtividade' },
-      { packageName: 'com.android.chrome', appName: 'Google Chrome', category: 'Navegador' },
-      { packageName: 'com.whatsapp', appName: 'WhatsApp', category: 'Comunicação' },
-      { packageName: 'com.android.settings', appName: 'Configurações Android', category: 'Sistema' },
-      { packageName: 'com.google.android.youtube', appName: 'YouTube', category: 'Mídia' },
-      { packageName: 'com.termux', appName: 'Termux — Automação', category: 'Desenvolvimento' },
-      { packageName: 'org.telegram.messenger', appName: 'Telegram', category: 'Comunicação' },
-      { packageName: 'com.spotify.music', appName: 'Spotify', category: 'Música' }
-    ];
-
-    // Lista de janelas abertas sincronizadas em tempo real com o servidor Android Host
+    let availableApps = [];
     let activeWindows = [];
     const pointerDownState = {};
+
+    function updateGateVisibility() {
+      const gate = document.getElementById('transmissionGateOverlay');
+      const workspace = document.getElementById('webDesktopWorkspace');
+      if (!gate || !workspace) return;
+
+      // SOMENTE abre a página quando houver pelo menos 1 aplicativo real sendo transmitido (activeWindows.length > 0)
+      if (activeWindows.length > 0) {
+        gate.classList.add('hidden');
+        workspace.classList.remove('hidden');
+      } else {
+        workspace.classList.add('hidden');
+        gate.classList.remove('hidden');
+      }
+    }
 
     function toggleModal(id) {
       document.getElementById(id).classList.toggle('hidden');
@@ -363,7 +375,6 @@ object DrlWebDesktopBundle {
       if (t.includes('spotify') || t.includes('music')) return 'headphones';
       if (t.includes('nubank') || t.includes('bank')) return 'account_balance_wallet';
       if (t.includes('settings') || t.includes('config')) return 'settings';
-      if (t.includes('camera') || t.includes('photo')) return 'photo_camera';
       return 'widgets';
     }
 
@@ -384,14 +395,11 @@ object DrlWebDesktopBundle {
               <div class="font-mono text-mono-sm text-on-surface-variant truncate">${'$'}{app.packageName}</div>
             </div>
           </div>
-          <span class="font-mono text-mono-sm text-primary bg-primary-container/50 px-2 py-0.5 rounded border border-primary/30 shrink-0">Iniciar</span>
+          <span class="font-mono text-mono-sm text-primary bg-primary-container/50 px-2 py-0.5 rounded border border-primary/30 shrink-0">Transmitir</span>
         </button>
       `).join('');
     }
 
-    /**
-     * Inicia o aplicativo REAL no smartphone Android via /api/launch e abre imediatamente sua janela de transmissão ao vivo.
-     */
     async function openOrFocusApp(pkg, name) {
       document.getElementById('appsDrawerPopup').classList.add('hidden');
       const isLandscapeDefault = pkg.includes('termux') || pkg.includes('youtube');
@@ -427,43 +435,14 @@ object DrlWebDesktopBundle {
             maximized: false,
             minimized: false,
             focused: true,
-            fps: data.currentFps || 60,
-            latencyMs: 18,
-            lastGestureDescription: 'ATIVO EM TEMPO REAL'
+            fps: data.currentFps || 60
           };
           activeWindows.forEach(w => w.focused = false);
           activeWindows.unshift(newWin);
           renderDesktopWindows();
           refreshSingleWindowFrame(newWin.sessionId);
-          return;
         }
       } catch (_e) {}
-
-      // Fallback caso esteja desconectado da rede local (modo demonstração offline no GitHub Pages)
-      let existingOffline = activeWindows.find(w => w.packageName === pkg);
-      if (existingOffline) {
-        existingOffline.minimized = false;
-        focusWindow(existingOffline.sessionId);
-        return;
-      }
-      const fallbackWin = {
-        sessionId: 'vd_' + pkg.replace(/[^a-zA-Z0-9]/g, '_') + '_' + (Date.now() % 100000),
-        packageName: pkg,
-        appName: name,
-        virtualDisplayId: 101 + activeWindows.length,
-        orientation: defaultOrientation,
-        maximized: false,
-        minimized: false,
-        focused: true,
-        fps: 60,
-        latencyMs: 22,
-        lastTouchX: 0.5,
-        lastTouchY: 0.45,
-        typedText: ''
-      };
-      activeWindows.forEach(w => w.focused = false);
-      activeWindows.unshift(fallbackWin);
-      renderDesktopWindows();
     }
 
     function focusWindow(sessionId) {
@@ -517,22 +496,16 @@ object DrlWebDesktopBundle {
       try { await fetch(getApiBase() + '/api/terminate?sessionId=ALL'); } catch (_e) {}
     }
 
-    /**
-     * Captura clique/toque ou arrasto (swipe/rolagem) diretamente sobre a imagem da tela do aplicativo Android!
-     */
     function handleStreamPointerDown(event, sessionId) {
       event.stopPropagation();
       const container = document.getElementById('streamViewport_' + sessionId);
       if (!container) return;
       const rect = container.getBoundingClientRect();
-      const normX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-      const normY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
       pointerDownState[sessionId] = {
         startX: event.clientX,
         startY: event.clientY,
-        normX: normX,
-        normY: normY,
-        time: Date.now()
+        normX: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+        normY: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
       };
     }
 
@@ -543,17 +516,14 @@ object DrlWebDesktopBundle {
       const rect = container.getBoundingClientRect();
       const endNormX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
       const endNormY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-
       const start = pointerDownState[sessionId] || {
         startX: event.clientX,
         startY: event.clientY,
         normX: endNormX,
-        normY: endNormY,
-        time: Date.now()
+        normY: endNormY
       };
       delete pointerDownState[sessionId];
 
-      // Exibe efeito visual de toque (ripple ciano) exatamente onde o usuário clicou
       const ripple = document.createElement('div');
       ripple.className = 'touch-ripple';
       ripple.style.left = (endNormX * 100) + '%';
@@ -561,16 +531,7 @@ object DrlWebDesktopBundle {
       container.appendChild(ripple);
       setTimeout(() => ripple.remove(), 450);
 
-      const win = activeWindows.find(w => w.sessionId === sessionId);
-      if (win) {
-        win.lastTouchX = endNormX;
-        win.lastTouchY = endNormY;
-      }
-
-      const distPx = Math.hypot(event.clientX - start.startX, event.clientY - start.startY);
-      const isSwipe = distPx > 24;
-      const action = isSwipe ? 'SWIPE' : 'TAP';
-
+      const action = Math.hypot(event.clientX - start.startX, event.clientY - start.startY) > 24 ? 'SWIPE' : 'TAP';
       try {
         await fetch(
           getApiBase() + '/api/input?sessionId=' + encodeURIComponent(sessionId) +
@@ -582,9 +543,7 @@ object DrlWebDesktopBundle {
         );
         setTimeout(() => refreshSingleWindowFrame(sessionId), 140);
         setTimeout(() => refreshSingleWindowFrame(sessionId), 420);
-      } catch (_e) {
-        updateOfflineFallbackFrame(sessionId);
-      }
+      } catch (_e) {}
     }
 
     async function sendDirectTextToApp(sessionId) {
@@ -592,12 +551,6 @@ object DrlWebDesktopBundle {
       if (!input || !input.value.trim()) return;
       const text = input.value.trim();
       input.value = '';
-
-      const win = activeWindows.find(w => w.sessionId === sessionId);
-      if (win) {
-        win.typedText = text;
-      }
-
       try {
         await fetch(
           getApiBase() + '/api/input?sessionId=' + encodeURIComponent(sessionId) +
@@ -605,9 +558,7 @@ object DrlWebDesktopBundle {
         );
         setTimeout(() => refreshSingleWindowFrame(sessionId), 140);
         setTimeout(() => refreshSingleWindowFrame(sessionId), 420);
-      } catch (_e) {
-        updateOfflineFallbackFrame(sessionId);
-      }
+      } catch (_e) {}
     }
 
     async function sendAndroidAction(sessionId, action) {
@@ -615,16 +566,13 @@ object DrlWebDesktopBundle {
       if (win && action === 'PASTE') {
         const text = prompt('Digite ou cole o texto para injetar diretamente em ' + win.appName + ':');
         if (text) {
-          win.typedText = text;
           try {
             await fetch(
               getApiBase() + '/api/input?sessionId=' + encodeURIComponent(sessionId) +
               '&action=TEXT&text=' + encodeURIComponent(text)
             );
             setTimeout(() => refreshSingleWindowFrame(sessionId), 150);
-          } catch (_e) {
-            updateOfflineFallbackFrame(sessionId);
-          }
+          } catch (_e) {}
         }
         return;
       }
@@ -639,109 +587,44 @@ object DrlWebDesktopBundle {
         );
         setTimeout(() => refreshSingleWindowFrame(sessionId), 150);
         setTimeout(() => refreshSingleWindowFrame(sessionId), 450);
-      } catch (_e) {
-        updateOfflineFallbackFrame(sessionId);
-      }
+      } catch (_e) {}
     }
 
-    /**
-     * Renderiza um frame interativo local via Canvas HTML5 caso a página seja aberta offline no GitHub Pages sem conexão direta ao Host.
-     */
-    function buildOfflineCanvasDataUrl(win) {
-      const isLandscape = win.orientation === 'LANDSCAPE';
-      const canvas = document.createElement('canvas');
-      canvas.width = isLandscape ? 640 : 360;
-      canvas.height = isLandscape ? 360 : 640;
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
-
-      ctx.fillStyle = '#0B1120';
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = '#050811';
-      ctx.fillRect(0, 0, w, 26);
-      ctx.fillStyle = '#00E5FF';
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.fillText(win.appName.slice(0, 18) + ' • Display #' + win.virtualDisplayId, 10, 17);
-
-      ctx.fillStyle = '#0E7490';
-      ctx.fillRect(0, 26, w, 54);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 16px Plus Jakarta Sans, sans-serif';
-      ctx.fillText(win.appName, 14, 50);
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = '11px Inter, sans-serif';
-      ctx.fillText(win.packageName + ' • Toque direto na tela ativo', 14, 68);
-
-      const rows = [
-        win.appName + ' — Interface Interativa Ativa',
-        'Clique ou arraste em qualquer ponto desta tela',
-        win.typedText ? ('Texto enviado: ' + win.typedText) : 'Use o campo abaixo para digitar no aplicativo',
-        'Use a barra lateral para Voltar, Início e Recentes'
-      ];
-      let top = 96;
-      rows.forEach((line, idx) => {
-        ctx.fillStyle = idx === 0 ? '#164E63' : '#1E293B';
-        ctx.fillRect(12, top, w - 24, 54);
-        ctx.strokeStyle = '#00E5FF';
-        ctx.strokeRect(12, top, w - 24, 54);
-        ctx.fillStyle = '#F8FAFC';
-        ctx.font = 'bold 12px Inter, sans-serif';
-        ctx.fillText(line.slice(0, 42), 22, top + 24);
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = '11px Inter, sans-serif';
-        ctx.fillText('Interação em tempo real • Display #' + win.virtualDisplayId, 22, top + 42);
-        top += 64;
-      });
-
-      const tx = (win.lastTouchX || 0.5) * w;
-      const ty = (win.lastTouchY || 0.45) * h;
-      ctx.beginPath();
-      ctx.arc(tx, ty, 18, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.25)';
-      ctx.fill();
-      ctx.strokeStyle = '#00E5FF';
-      ctx.stroke();
-
-      return canvas.toDataURL('image/jpeg', 0.85);
+    async function focusSessionOnAndroid(sessionId) {
+      try {
+        await fetch(getApiBase() + '/api/focus?sessionId=' + encodeURIComponent(sessionId));
+        setTimeout(() => refreshSingleWindowFrame(sessionId), 350);
+        setTimeout(() => refreshSingleWindowFrame(sessionId), 800);
+      } catch (_e) {}
     }
 
-    function updateOfflineFallbackFrame(sessionId) {
-      const win = activeWindows.find(w => w.sessionId === sessionId);
-      const img = document.getElementById('liveStream_' + sessionId);
-      if (win && img) {
-        img.src = buildOfflineCanvasDataUrl(win);
-      }
-    }
-
-    /**
-     * Viewport de Transmissão Real: exibe a imagem ao vivo da tela do aplicativo (/api/frame)
-     * com suporte a clique direto, arrasto (swipe) e barra de digitação inferior.
-     */
     function buildInnerAppViewport(win) {
       const frameUrl = getApiBase() + '/api/frame?sessionId=' + encodeURIComponent(win.sessionId) + '&t=' + Date.now();
       const aspectClass = win.orientation === 'LANDSCAPE' ? 'aspect-[16/9]' : 'aspect-[9/16] max-h-[540px]';
+      const isLive = win.appLive !== false;
+      const badgeCls = isLive
+        ? 'bg-black/75 border-success/50 text-success'
+        : 'bg-black/80 border-warning/60 text-warning';
+      const badgeText = isLive
+        ? 'APP ISOLADO · AO VIVO'
+        : 'EM 2º PLANO · TELA PROTEGIDA';
 
       return `
         <div class="flex-1 bg-surface-container-lowest flex flex-col justify-between border-r border-outline-variant overflow-hidden">
-          <!-- Tela Real Transmitida do Aplicativo (Clicável e Arrastável) -->
           <div id="streamViewport_${'$'}{win.sessionId}"
             onpointerdown="handleStreamPointerDown(event, '${'$'}{win.sessionId}')"
             onpointerup="handleStreamPointerUp(event, '${'$'}{win.sessionId}')"
             class="relative flex-1 bg-black flex items-center justify-center cursor-pointer select-none overflow-hidden min-h-[420px]">
             <img id="liveStream_${'$'}{win.sessionId}"
               src="${'$'}{frameUrl}"
-              alt="Tela ao vivo de ${'$'}{win.appName}"
+              alt="Interface isolada de ${'$'}{win.appName}"
               draggable="false"
-              onerror="this.onerror=null; this.src=buildOfflineCanvasDataUrl({appName:'${'$'}{win.appName.replace(/'/g, "")}', packageName:'${'$'}{win.packageName}', virtualDisplayId:${'$'}{win.virtualDisplayId}, orientation:'${'$'}{win.orientation}'});"
               class="w-full h-full object-contain ${'$'}{aspectClass} pointer-events-none select-none"/>
-            <div class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 border border-primary/40 font-mono text-mono-sm text-primary pointer-events-none">
-              AO VIVO · Display #${'$'}{win.virtualDisplayId} · Toque/Arraste na tela
+            <div id="isolationBadge_${'$'}{win.sessionId}" class="absolute top-2 left-2 px-2 py-0.5 rounded border font-mono text-mono-sm pointer-events-none ${'$'}{badgeCls}">
+              ${'$'}{badgeText}
             </div>
           </div>
 
-          <!-- Barra de Digitação Direta para o Aplicativo -->
           <div class="p-gutter-sm bg-surface-container-low border-t border-outline-variant flex items-center gap-gutter-sm">
             <input id="directTextInput_${'$'}{win.sessionId}" type="text"
               onclick="event.stopPropagation()"
@@ -757,130 +640,82 @@ object DrlWebDesktopBundle {
     }
 
     function renderDesktopWindows() {
+      updateGateVisibility();
       const grid = document.getElementById('desktopWindowsGrid');
       const tabsContainer = document.getElementById('taskbarWindowTabs');
       if (!grid || !tabsContainer) return;
 
       const visibleWindows = activeWindows.filter(w => !w.minimized);
-      if (visibleWindows.length === 0) {
-        const quickAppsHtml = availableApps.slice(0, 8).map(app => `
-          <button type="button" onclick="openOrFocusApp('${'$'}{app.packageName}', '${'$'}{app.appName.replace(/'/g, "")}')"
-            class="p-gutter-md rounded-md bg-surface-container-low hover:bg-surface-container-high border border-outline-variant hover:border-primary/50 flex items-center justify-between text-left transition-all">
-            <div class="flex items-center gap-gutter-sm min-w-0">
-              <div class="w-10 h-10 rounded-md bg-primary-container/60 border border-primary/40 flex items-center justify-center text-primary shrink-0">
-                <span class="material-symbols-outlined text-[20px]">${'$'}{inferIcon(app.packageName, app.appName)}</span>
-              </div>
-              <div class="min-w-0">
-                <div class="font-title text-title-md text-on-surface truncate">${'$'}{app.appName}</div>
-                <div class="font-mono text-mono-sm text-on-surface-variant truncate">${'$'}{app.packageName}</div>
-              </div>
-            </div>
-            <span class="font-mono text-mono-sm text-on-primary bg-primary px-2.5 py-1 rounded font-bold shrink-0">Abrir App</span>
-          </button>
-        `).join('');
+      grid.innerHTML = visibleWindows.map(win => {
+        const colSpanClass = win.maximized
+          ? 'lg:col-span-12'
+          : (win.orientation === 'LANDSCAPE' ? 'lg:col-span-7' : 'lg:col-span-5');
+        const borderClass = win.focused ? 'border-primary/50 shadow-2xl' : 'border-outline-variant shadow-xl';
 
-        grid.innerHTML = `
-          <div class="lg:col-span-12 rounded-lg bg-surface-container/90 backdrop-blur-xl border border-primary/40 p-gutter-xl space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-gutter-md">
-              <div>
-                <h2 class="font-headline text-headline-md text-on-surface">Selecione um Aplicativo do Android para Iniciar e Transmitir</h2>
-                <p class="font-body text-body-sm text-on-surface-variant">Ao clicar em qualquer aplicativo abaixo, ele será iniciado imediatamente no smartphone Android e sua tela real aparecerá aqui.</p>
+        return `
+          <section id="${'$'}{win.sessionId}" onclick="focusWindow('${'$'}{win.sessionId}')"
+            class="${'$'}{colSpanClass} rounded-lg bg-surface-container/85 backdrop-blur-xl border ${'$'}{borderClass} flex flex-col overflow-hidden transition-all">
+            <header class="px-gutter-md py-gutter-sm bg-surface-container-high/90 border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm min-w-0">
+                <div class="w-7 h-7 rounded-sm bg-primary-container/60 border border-primary/40 flex items-center justify-center text-primary shrink-0">
+                  <span class="material-symbols-outlined text-[16px]">${'$'}{inferIcon(win.packageName, win.appName)}</span>
+                </div>
+                <span class="font-title text-title-md text-on-surface truncate">${'$'}{win.appName}</span>
+                <span class="font-mono text-mono-sm text-primary bg-primary-container/60 px-gutter-sm py-0.5 rounded-full border border-primary/30 tabular-nums shrink-0">
+                  ${'$'}{win.fps || 60} FPS | #${'$'}{win.virtualDisplayId}
+                </span>
               </div>
-              <button type="button" onclick="toggleAppsDrawer()" class="px-gutter-md py-gutter-xs rounded bg-primary-container border border-primary/40 text-on-primary-container font-label text-label-sm">
-                Ver Todos os Apps (${'$'}{availableApps.length})
-              </button>
+
+              <div class="flex items-center gap-gutter-xs shrink-0">
+                <button type="button" onclick="event.stopPropagation(); focusSessionOnAndroid('${'$'}{win.sessionId}')" aria-label="Focar App no Android" title="Trazer App para Captura" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant hover:text-success hover:border-success/40 transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[16px]">open_in_new</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); toggleWindowOrientation('${'$'}{win.sessionId}')" aria-label="Girar tela" title="Alternar Retrato / Paisagem" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary/40 transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[16px]">screen_rotation</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); minimizeWindow('${'$'}{win.sessionId}')" aria-label="Minimizar janela" title="Minimizar" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[16px]">minimize</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); maximizeWindow('${'$'}{win.sessionId}')" aria-label="Maximizar janela" title="Maximizar" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[16px]">crop_square</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); closeWindow('${'$'}{win.sessionId}')" aria-label="Encerrar App no Android" title="Encerrar App" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-error/20 border border-error/50 text-error hover:bg-error hover:text-on-error transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[16px]">close</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="flex items-stretch">
+              ${'$'}{buildInnerAppViewport(win)}
+
+              <aside aria-label="Ações rápidas do Android" class="w-12 bg-surface-container-low p-gutter-xs flex flex-col items-center justify-between py-gutter-md shrink-0">
+                <div class="flex flex-col items-center gap-gutter-sm">
+                  <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'BACK')" title="Voltar (Back)" aria-label="Voltar" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">arrow_back</span>
+                  </button>
+                  <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'HOME')" title="Início (Home)" aria-label="Início" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">radio_button_unchecked</span>
+                  </button>
+                  <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'RECENTS')" title="Recentes (Overview)" aria-label="Recentes" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">view_agenda</span>
+                  </button>
+                </div>
+
+                <div class="w-6 h-px bg-outline-variant"></div>
+
+                <div class="flex flex-col items-center gap-gutter-sm">
+                  <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'PASTE')" title="Enviar Texto / Clipboard" aria-label="Colar clipboard" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">content_paste</span>
+                  </button>
+                  <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'SCREENSHOT')" title="Abrir Frame em Nova Aba" aria-label="Capturar tela" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">screenshot_monitor</span>
+                  </button>
+                </div>
+              </aside>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
-              ${'$'}{quickAppsHtml}
-            </div>
-          </div>
+          </section>
         `;
-      } else {
-        grid.innerHTML = visibleWindows.map(win => {
-          const colSpanClass = win.maximized
-            ? 'lg:col-span-12'
-            : (win.orientation === 'LANDSCAPE' ? 'lg:col-span-7' : 'lg:col-span-5');
-          const borderClass = win.focused ? 'border-primary/50 shadow-2xl' : 'border-outline-variant shadow-xl';
-
-          return `
-            <section id="${'$'}{win.sessionId}" onclick="focusWindow('${'$'}{win.sessionId}')"
-              class="${'$'}{colSpanClass} rounded-lg bg-surface-container/85 backdrop-blur-xl border ${'$'}{borderClass} flex flex-col overflow-hidden transition-all">
-              <!-- Barra de Título Superior -->
-              <header class="px-gutter-md py-gutter-sm bg-surface-container-high/90 border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
-                <div class="flex items-center gap-gutter-sm min-w-0">
-                  <div class="w-7 h-7 rounded-sm bg-primary-container/60 border border-primary/40 flex items-center justify-center text-primary shrink-0">
-                    <span class="material-symbols-outlined text-[16px]">${'$'}{inferIcon(win.packageName, win.appName)}</span>
-                  </div>
-                  <span class="font-title text-title-md text-on-surface truncate">${'$'}{win.appName}</span>
-                  <span class="font-mono text-mono-sm text-primary bg-primary-container/60 px-gutter-sm py-0.5 rounded-full border border-primary/30 tabular-nums shrink-0">
-                    ${'$'}{win.fps || 60} FPS | #${'$'}{win.virtualDisplayId}
-                  </span>
-                </div>
-
-                <div class="flex items-center gap-gutter-xs shrink-0">
-                  <button type="button" onclick="event.stopPropagation(); toggleWindowOrientation('${'$'}{win.sessionId}')" aria-label="Girar tela" title="Alternar Retrato / Paisagem" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary/40 transition-colors duration-state-change">
-                    <span class="material-symbols-outlined text-[16px]">screen_rotation</span>
-                  </button>
-                  <button type="button" onclick="event.stopPropagation(); minimizeWindow('${'$'}{win.sessionId}')" aria-label="Minimizar janela" title="Minimizar" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
-                    <span class="material-symbols-outlined text-[16px]">minimize</span>
-                  </button>
-                  <button type="button" onclick="event.stopPropagation(); maximizeWindow('${'$'}{win.sessionId}')" aria-label="Maximizar janela" title="Maximizar" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
-                    <span class="material-symbols-outlined text-[16px]">crop_square</span>
-                  </button>
-                  <button type="button" onclick="event.stopPropagation(); closeWindow('${'$'}{win.sessionId}')" aria-label="Encerrar App no Android" title="Encerrar App" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-error/20 border border-error/50 text-error hover:bg-error hover:text-on-error transition-colors duration-state-change">
-                    <span class="material-symbols-outlined text-[16px]">close</span>
-                  </button>
-                </div>
-              </header>
-
-              <!-- Viewport Ao Vivo + Barra Lateral de Ações Rápidas -->
-              <div class="flex items-stretch">
-                ${'$'}{buildInnerAppViewport(win)}
-
-                <!-- Barra Lateral de Ações Rápidas do Android -->
-                <aside aria-label="Ações rápidas do Android" class="w-12 bg-surface-container-low p-gutter-xs flex flex-col items-center justify-between py-gutter-md shrink-0">
-                  <div class="flex flex-col items-center gap-gutter-sm">
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'BACK')" title="Voltar (Back)" aria-label="Voltar" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">arrow_back</span>
-                    </button>
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'HOME')" title="Início (Home)" aria-label="Início" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">radio_button_unchecked</span>
-                    </button>
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'RECENTS')" title="Recentes (Overview)" aria-label="Recentes" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">view_agenda</span>
-                    </button>
-                  </div>
-
-                  <div class="w-6 h-px bg-outline-variant"></div>
-
-                  <div class="flex flex-col items-center gap-gutter-sm">
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'VOL_UP')" title="Volume +" aria-label="Aumentar volume" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">volume_up</span>
-                    </button>
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'VOL_DOWN')" title="Volume -" aria-label="Diminuir volume" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">volume_down</span>
-                    </button>
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'MUTE')" title="Mudo" aria-label="Silenciar" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">volume_off</span>
-                    </button>
-                  </div>
-
-                  <div class="w-6 h-px bg-outline-variant"></div>
-
-                  <div class="flex flex-col items-center gap-gutter-sm">
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'PASTE')" title="Enviar Texto / Clipboard" aria-label="Colar clipboard" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">content_paste</span>
-                    </button>
-                    <button type="button" onclick="event.stopPropagation(); sendAndroidAction('${'$'}{win.sessionId}', 'SCREENSHOT')" title="Abrir Frame em Nova Aba" aria-label="Capturar tela" class="w-9 h-9 rounded-sm text-on-surface-variant hover:text-primary hover:bg-surface-container-high flex items-center justify-center transition-colors duration-state-change">
-                      <span class="material-symbols-outlined text-[18px]">screenshot_monitor</span>
-                    </button>
-                  </div>
-                </aside>
-              </div>
-            </section>
-          `;
-        }).join('');
-      }
+      }).join('');
 
       tabsContainer.innerHTML = activeWindows.map(win => {
         const activeCls = (win.focused && !win.minimized)
@@ -908,7 +743,7 @@ object DrlWebDesktopBundle {
         <div class="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant flex items-center justify-between">
           <div>
             <div class="font-title text-title-md text-on-surface">${'$'}{w.appName} <span class="font-mono text-mono-sm text-primary">(Display #${'$'}{w.virtualDisplayId})</span></div>
-            <div class="font-mono text-mono-sm text-on-surface-variant">${'$'}{w.packageName} · ${'$'}{w.fps || 60} FPS · Transmitindo ao vivo</div>
+            <div class="font-mono text-mono-sm text-on-surface-variant">${'$'}{w.packageName} · ${'$'}{w.fps || 60} FPS · Isolado</div>
           </div>
           <button type="button" onclick="closeWindow('${'$'}{w.sessionId}')" class="px-gutter-md py-gutter-xs rounded bg-error/20 border border-error/50 text-error font-label text-label-sm">
             Encerrar
@@ -917,9 +752,6 @@ object DrlWebDesktopBundle {
       `).join('');
     }
 
-    /**
-     * Atualiza a imagem JPEG ao vivo de uma única janela sem destruir o DOM.
-     */
     function refreshSingleWindowFrame(sessionId) {
       const img = document.getElementById('liveStream_' + sessionId);
       if (!img) return;
@@ -931,9 +763,6 @@ object DrlWebDesktopBundle {
       nextImg.src = url;
     }
 
-    /**
-     * Loop contínuo de atualização de frames ao vivo (480ms) para todas as janelas visíveis.
-     */
     function refreshAllLiveStreamFrames() {
       activeWindows.forEach(win => {
         if (!win.minimized) {
@@ -942,14 +771,14 @@ object DrlWebDesktopBundle {
       });
     }
 
-    /**
-     * Sincroniza telemetria, lista de apps instalados e TODAS as sessões ativas no Android Host
-     * para que qualquer app aberto no celular apareça automaticamente em outros dispositivos conectados!
-     */
     async function syncWithAndroidHost() {
       try {
         const res = await fetch(getApiBase() + '/api/status');
-        if (!res.ok) return;
+        if (!res.ok) {
+          activeWindows = [];
+          updateGateVisibility();
+          return;
+        }
         const data = await res.json();
 
         if (data.deviceModel && data.deviceId) {
@@ -961,22 +790,28 @@ object DrlWebDesktopBundle {
         }
         if (data.networkLatencyMs !== undefined) {
           document.getElementById('trayLatencyMs').innerText = data.networkLatencyMs + 'ms';
-          document.getElementById('topTunnelBadge').innerText = 'STREAMING EM TEMPO REAL · ' + data.networkLatencyMs + 'ms';
+          document.getElementById('topTunnelBadge').innerText = 'APP ISOLADO EM TRANSMISSÃO · ' + data.networkLatencyMs + 'ms';
         }
         if (data.apps && data.apps.length > 0) {
-          const prevCount = availableApps.length;
           availableApps = data.apps;
-          if (activeWindows.length === 0 && prevCount !== availableApps.length) {
-            renderDesktopWindows();
-          }
         }
 
-        // CRÍTICO: Sincroniza data.sessions do Android Host com activeWindows no navegador!
         if (Array.isArray(data.sessions)) {
+          if (data.sessions.length > 0 && hostParam && window.location.protocol === 'https:') {
+            const targetDirectUrl = 'http://' + hostParam + '/?device=' + encodeURIComponent(deviceParam);
+            const box = document.getElementById('gateDirectHostBox');
+            const btn = document.getElementById('gateDirectHostBtn');
+            if (box && btn) {
+              btn.href = targetDirectUrl;
+              box.classList.remove('hidden');
+            }
+            window.location.href = targetDirectUrl;
+            return;
+          }
+
           let changed = false;
           const hostSessionIds = new Set(data.sessions.map(s => s.sessionId));
 
-          // Adiciona sessões que foram iniciadas no celular ou em outro dispositivo conectado
           data.sessions.forEach(s => {
             const existing = activeWindows.find(w => w.sessionId === s.sessionId || w.packageName === s.packageName);
             if (!existing) {
@@ -990,18 +825,28 @@ object DrlWebDesktopBundle {
                 minimized: false,
                 focused: activeWindows.length === 0,
                 fps: s.currentFps || 60,
-                latencyMs: data.networkLatencyMs || 18
+                appLive: s.appLive !== false,
+                isolationMode: s.isolationMode || ''
               });
               changed = true;
-            } else if (existing.sessionId !== s.sessionId || existing.orientation !== s.orientation) {
-              existing.sessionId = s.sessionId;
-              existing.virtualDisplayId = s.virtualDisplayId;
-              existing.orientation = s.orientation || existing.orientation;
-              changed = true;
+            } else {
+              if (existing.sessionId !== s.sessionId || existing.orientation !== s.orientation) {
+                existing.sessionId = s.sessionId;
+                existing.virtualDisplayId = s.virtualDisplayId;
+                existing.orientation = s.orientation || existing.orientation;
+                changed = true;
+              }
+              existing.appLive = s.appLive !== false;
+              existing.isolationMode = s.isolationMode || '';
+              const badgeEl = document.getElementById('isolationBadge_' + existing.sessionId);
+              if (badgeEl) {
+                badgeEl.innerText = existing.appLive ? 'APP ISOLADO · AO VIVO' : 'EM 2º PLANO · TELA PROTEGIDA';
+                badgeEl.className = 'absolute top-2 left-2 px-2 py-0.5 rounded border font-mono text-mono-sm pointer-events-none ' +
+                  (existing.appLive ? 'bg-black/75 border-success/50 text-success' : 'bg-black/80 border-warning/60 text-warning');
+              }
             }
           });
 
-          // Remove janelas que foram encerradas no Android Host
           const beforeLen = activeWindows.length;
           activeWindows = activeWindows.filter(w => hostSessionIds.has(w.sessionId));
           if (activeWindows.length !== beforeLen) {
@@ -1010,15 +855,23 @@ object DrlWebDesktopBundle {
 
           if (changed) {
             renderDesktopWindows();
+          } else {
+            updateGateVisibility();
           }
+        } else {
+          activeWindows = [];
+          updateGateVisibility();
         }
-      } catch (_e) {}
+      } catch (_e) {
+        activeWindows = [];
+        updateGateVisibility();
+      }
     }
 
-    renderDesktopWindows();
+    updateGateVisibility();
     syncWithAndroidHost();
-    setInterval(syncWithAndroidHost, 1500);
-    setInterval(refreshAllLiveStreamFrames, 480);
+    setInterval(syncWithAndroidHost, 1200);
+    setInterval(refreshAllLiveStreamFrames, 240);
   </script>
 </body>
 </html>

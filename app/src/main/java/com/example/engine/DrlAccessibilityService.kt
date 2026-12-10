@@ -15,7 +15,9 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -40,11 +42,10 @@ data class LiveWindowTreeSnapshot(
 /**
  * Serviço de Acessibilidade Proprietário do DRL (Droid Remote Link).
  * Responsável por:
- * 1. Iniciar aplicativos remotamente mesmo em segundo plano (isento de bloqueio BAL do Android).
- * 2. Capturar frames reais da tela do aplicativo em execução via takeScreenshot (Android 11+)
- *    e inspecionar a árvore de UI real (AccessibilityNodeInfo) em tempo real.
- * 3. Injetar toques, swipes, texto (ACTION_SET_TEXT) e botões globais (Voltar, Início, Recentes)
- *    nas coordenadas exatas enviadas pelo navegador Web Desktop OS.
+ * 1. Detectar com precisão milimétrica quais aplicativos estão visíveis na tela e suas fronteiras (Rect)
+ *    para garantir ISOLAMENTO ESTRITO DE APP ÚNICO (jamais vazar a tela inteira, launcher, notificações ou outros apps).
+ * 2. Capturar frames recortados exclusivamente da janela do aplicativo selecionado via takeScreenshot (Android 11+).
+ * 3. Injetar toques, swipes, texto (ACTION_SET_TEXT) e ações globais diretamente dentro da janela do app selecionado.
  */
 class DrlAccessibilityService : AccessibilityService() {
 
@@ -60,13 +61,14 @@ class DrlAccessibilityService : AccessibilityService() {
         try {
             val currentInfo = serviceInfo ?: AccessibilityServiceInfo()
             currentInfo.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED or
                 AccessibilityEvent.TYPE_VIEW_FOCUSED or
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
             currentInfo.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
             currentInfo.flags = AccessibilityServiceInfo.DEFAULT or
                 AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-            currentInfo.notificationTimeout = 100L
+            currentInfo.notificationTimeout = 60L
             serviceInfo = currentInfo
         } catch (e: Exception) {
             Log.w(TAG, "Aviso ao aplicar serviceInfo dinâmico: ${e.message}")
@@ -77,7 +79,8 @@ class DrlAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
         }
 
-        DrlVirtualDisplayEngine.appendLog("[A11Y-CONNECTED] DrlAccessibilityService ativo com captura de tela em tempo real e injeção de gestos.")
+        refreshVisibleApplicationWindows()
+        DrlVirtualDisplayEngine.appendLog("[A11Y-ISOLATION] DrlAccessibilityService ativo com filtro estrito de janela de app único.")
         startPeriodicCaptureLoop()
     }
 
@@ -90,12 +93,20 @@ class DrlAccessibilityService : AccessibilityService() {
         if (activeInstance == null) {
             activeInstance = this
         }
-        val pkg = event?.packageName?.toString().orEmpty()
-        if (pkg.isNotBlank() && !pkg.startsWith("com.aistudio.") && pkg != packageName) {
-            lastObservedForegroundPackage = pkg
+
+        // Atualiza SEMPRE o pacote real em primeiro plano (incluindo launcher, DRL Host, Chrome, SystemUI)
+        // para jamais confundir outro app com o app selecionado para transmissão!
+        val eventPkg = event?.packageName?.toString().orEmpty()
+        if (eventPkg.isNotBlank() && event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            currentExactForegroundPackage = eventPkg
         }
-        captureLiveUiTreeSnapshot()
-        requestLiveScreenshotIfDue(minIntervalMs = 550L)
+
+        refreshVisibleApplicationWindows()
+
+        if (DrlVirtualDisplayEngine.activeInstances.value.isNotEmpty()) {
+            captureLiveUiTreeSnapshot()
+            requestLiveScreenshotIfDue(minIntervalMs = 300L)
+        }
     }
 
     override fun onInterrupt() {
@@ -106,12 +117,15 @@ class DrlAccessibilityService : AccessibilityService() {
         if (activeInstance === this) {
             activeInstance = null
         }
+        visibleAppWindowBounds.clear()
+        currentExactForegroundPackage = ""
         return true
     }
 
     override fun onRebind(intent: Intent?) {
         super.onRebind(intent)
         activeInstance = this
+        refreshVisibleApplicationWindows()
         startPeriodicCaptureLoop()
     }
 
@@ -119,6 +133,7 @@ class DrlAccessibilityService : AccessibilityService() {
         if (activeInstance === this) {
             activeInstance = null
         }
+        visibleAppWindowBounds.clear()
         super.onDestroy()
     }
 
@@ -126,23 +141,113 @@ class DrlAccessibilityService : AccessibilityService() {
         mainHandler.postDelayed(object : Runnable {
             override fun run() {
                 if (activeInstance === this@DrlAccessibilityService) {
+                    refreshVisibleApplicationWindows()
                     if (DrlVirtualDisplayEngine.activeInstances.value.isNotEmpty()) {
                         captureLiveUiTreeSnapshot()
-                        requestLiveScreenshotIfDue(minIntervalMs = 650L)
+                        requestLiveScreenshotIfDue(minIntervalMs = 350L)
                     }
-                    mainHandler.postDelayed(this, 650L)
+                    mainHandler.postDelayed(this, 350L)
                 }
             }
-        }, 650L)
+        }, 350L)
     }
 
     /**
-     * Captura a árvore real de elementos visíveis na janela ativa do Android.
+     * Inspeciona TODAS as janelas de aplicativo atualmente visíveis na tela (suportando tela cheia,
+     * tela dividida / split-screen e janelas flutuantes / freeform) e registra o Rect exato de cada pacote.
+     * Exclui automaticamente barras de status, barras de navegação e notificações do sistema.
+     */
+    fun refreshVisibleApplicationWindows(): Map<String, Rect> {
+        val freshBounds = mutableMapOf<String, Rect>()
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.coerceAtLeast(360)
+        val screenH = dm.heightPixels.coerceAtLeast(640)
+        val statusBarHeight = getSystemBarHeight("status_bar_height", (screenH * 0.035f).toInt())
+        val navBarHeight = getSystemBarHeight("navigation_bar_height", (screenH * 0.055f).toInt())
+
+        try {
+            val allWindows = windows
+            if (!allWindows.isNullOrEmpty()) {
+                for (win in allWindows) {
+                    if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                    val root = try { win.root } catch (_: Exception) { null } ?: continue
+                    val pkg = root.packageName?.toString().orEmpty()
+                    if (pkg.isBlank()) continue
+
+                    val rect = Rect()
+                    win.getBoundsInScreen(rect)
+
+                    // Recorta barras do sistema caso a janela ocupe a tela inteira para exibir apenas a interface limpa do app
+                    val clampedTop = if (rect.top < statusBarHeight) statusBarHeight else rect.top
+                    val clampedBottom = if (rect.bottom > screenH - navBarHeight) screenH - navBarHeight else rect.bottom
+                    val cleanRect = Rect(
+                        rect.left.coerceIn(0, screenW),
+                        clampedTop.coerceIn(0, screenH),
+                        rect.right.coerceIn(0, screenW),
+                        clampedBottom.coerceIn(0, screenH)
+                    )
+
+                    if (cleanRect.width() >= 120 && cleanRect.height() >= 120) {
+                        freshBounds[pkg] = cleanRect
+                        if (win.isActive || win.isFocused) {
+                            currentExactForegroundPackage = pkg
+                        }
+                    }
+                }
+            }
+
+            // Fallback complementar via rootInActiveWindow (caso a lista `windows` esteja vazia em alguma ROM)
+            val activeRoot = rootInActiveWindow
+            val activePkg = activeRoot?.packageName?.toString().orEmpty()
+            if (activePkg.isNotBlank()) {
+                currentExactForegroundPackage = activePkg
+                if (!freshBounds.containsKey(activePkg)) {
+                    val rect = Rect()
+                    activeRoot.getBoundsInScreen(rect)
+                    val clampedTop = if (rect.top < statusBarHeight) statusBarHeight else rect.top
+                    val clampedBottom = if (rect.bottom > screenH - navBarHeight) screenH - navBarHeight else rect.bottom
+                    val cleanRect = Rect(
+                        rect.left.coerceIn(0, screenW),
+                        clampedTop.coerceIn(0, screenH),
+                        rect.right.coerceIn(0, screenW),
+                        clampedBottom.coerceIn(0, screenH)
+                    )
+                    if (cleanRect.width() >= 120 && cleanRect.height() >= 120) {
+                        freshBounds[activePkg] = cleanRect
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Erro ao inspecionar janelas visíveis: ${e.message}")
+        }
+
+        visibleAppWindowBounds.clear()
+        visibleAppWindowBounds.putAll(freshBounds)
+        freshBounds.forEach { (pkg, rect) ->
+            lastKnownAppWindowBounds[pkg] = Rect(rect)
+        }
+        return freshBounds
+    }
+
+    private fun getSystemBarHeight(resourceName: String, fallbackPx: Int): Int {
+        return try {
+            val resId = resources.getIdentifier(resourceName, "dimen", "android")
+            if (resId > 0) resources.getDimensionPixelSize(resId) else fallbackPx
+        } catch (_: Exception) {
+            fallbackPx
+        }
+    }
+
+    /**
+     * Captura a árvore real de elementos visíveis na janela ativa do Android (apenas para pacotes reais externos).
      */
     fun captureLiveUiTreeSnapshot(): LiveWindowTreeSnapshot? {
         return try {
             val root = rootInActiveWindow ?: return latestUiTreeSnapshot
             val pkg = root.packageName?.toString().orEmpty()
+            if (pkg.isBlank() || pkg == packageName || pkg.startsWith("com.aistudio.") || pkg.startsWith("com.example")) {
+                return latestUiTreeSnapshot
+            }
             val dm = resources.displayMetrics
             val screenW = dm.widthPixels.coerceAtLeast(360)
             val screenH = dm.heightPixels.coerceAtLeast(640)
@@ -157,9 +262,7 @@ class DrlAccessibilityService : AccessibilityService() {
                     nodes = collected
                 )
                 latestUiTreeSnapshot = snapshot
-                if (pkg.isNotBlank() && !pkg.startsWith("com.aistudio.") && pkg != packageName) {
-                    latestAppUiTreeSnapshots[pkg] = snapshot
-                }
+                latestAppUiTreeSnapshots[pkg] = snapshot
                 snapshot
             } else {
                 latestUiTreeSnapshot
@@ -203,14 +306,35 @@ class DrlAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Solicita captura real de screenshot via AccessibilityService.takeScreenshot() (Android 11 / API 30+).
+     * Solicita captura real via AccessibilityService.takeScreenshot() (Android 11 / API 30+)
+     * SOMENTE quando pelo menos um dos aplicativos selecionados pelo usuário estiver visível,
+     * recortando o bitmap estritamente para o Rect da janela daquele aplicativo.
      */
-    fun requestLiveScreenshotIfDue(minIntervalMs: Long = 500L) {
+    fun requestLiveScreenshotIfDue(minIntervalMs: Long = 350L) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val activeSessions = DrlVirtualDisplayEngine.activeInstances.value.values
+        if (activeSessions.isEmpty()) return
+
+        val visibleMap = refreshVisibleApplicationWindows()
+        // Verifica se algum app selecionado está realmente visível agora
+        val matchingVisibleTargets = activeSessions.mapNotNull { session ->
+            val rect = visibleMap[session.packageName]
+            if (rect != null) session.packageName to Rect(rect) else null
+        }
+        if (matchingVisibleTargets.isEmpty()) {
+            // Nenhum app selecionado está visível (ex: usuário abriu Home, DRL Host, Chrome ou outro app).
+            // NÃO captura nada para jamais vazar a tela inteira!
+            return
+        }
+
         val now = System.currentTimeMillis()
         if (now - lastScreenshotMillis.get() < minIntervalMs) return
         if (!isCapturingScreenshot.compareAndSet(false, true)) return
         lastScreenshotMillis.set(now)
+
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.coerceAtLeast(360)
+        val screenH = dm.heightPixels.coerceAtLeast(640)
 
         try {
             takeScreenshot(
@@ -227,31 +351,40 @@ class DrlAccessibilityService : AccessibilityService() {
                                 wrapped.recycle()
                                 hwBuffer.close()
                                 if (swBitmap != null) {
-                                    // Redimensiona proporcionalmente para streaming rápido (largura ~480px)
-                                    val targetW = if (swBitmap.width > swBitmap.height) 720 else 420
-                                    val targetH = ((swBitmap.height.toFloat() / swBitmap.width.toFloat()) * targetW).toInt().coerceAtLeast(360)
-                                    val scaled = Bitmap.createScaledBitmap(swBitmap, targetW, targetH, true)
-                                    swBitmap.recycle()
+                                    for ((targetPkg, windowRect) in matchingVisibleTargets) {
+                                        val scaleX = swBitmap.width.toFloat() / screenW.toFloat()
+                                        val scaleY = swBitmap.height.toFloat() / screenH.toFloat()
 
-                                    val out = ByteArrayOutputStream()
-                                    scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
-                                    scaled.recycle()
+                                        val cropLeft = (windowRect.left * scaleX).toInt().coerceIn(0, swBitmap.width - 2)
+                                        val cropTop = (windowRect.top * scaleY).toInt().coerceIn(0, swBitmap.height - 2)
+                                        val cropRight = (windowRect.right * scaleX).toInt().coerceIn(cropLeft + 2, swBitmap.width)
+                                        val cropBottom = (windowRect.bottom * scaleY).toInt().coerceIn(cropTop + 2, swBitmap.height)
+                                        val cropW = (cropRight - cropLeft).coerceAtLeast(2)
+                                        val cropH = (cropBottom - cropTop).coerceAtLeast(2)
 
-                                    val bytes = out.toByteArray()
-                                    if (bytes.isNotEmpty()) {
-                                        latestRealScreenJpeg = bytes
-                                        latestRealScreenTimestamp = System.currentTimeMillis()
-                                        val activePkg = rootInActiveWindow?.packageName?.toString().orEmpty()
-                                        if (activePkg.isNotBlank() && activePkg != packageName && !activePkg.startsWith("com.aistudio.")) {
-                                            latestPackageScreenJpeg[activePkg] = bytes
+                                        val cropped = Bitmap.createBitmap(swBitmap, cropLeft, cropTop, cropW, cropH)
+                                        val targetW = if (cropW > cropH) 720 else 440
+                                        val targetH = ((cropH.toFloat() / cropW.toFloat()) * targetW).toInt().coerceAtLeast(240)
+                                        val scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+                                        cropped.recycle()
+
+                                        val out = ByteArrayOutputStream()
+                                        scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                                        scaled.recycle()
+
+                                        val bytes = out.toByteArray()
+                                        if (bytes.isNotEmpty()) {
+                                            latestPackageScreenJpeg[targetPkg] = bytes
+                                            DrlVirtualDisplayEngine.latestPackageHardwareJpeg[targetPkg] = bytes
                                         }
                                     }
+                                    swBitmap.recycle()
                                 }
                             } else {
                                 hwBuffer.close()
                             }
                         } catch (e: Exception) {
-                            Log.w(TAG, "Erro ao converter ScreenshotResult: ${e.message}")
+                            Log.w(TAG, "Erro ao recortar ScreenshotResult por janela: ${e.message}")
                         } finally {
                             isCapturingScreenshot.set(false)
                         }
@@ -262,7 +395,7 @@ class DrlAccessibilityService : AccessibilityService() {
                     }
                 }
             )
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             isCapturingScreenshot.set(false)
         }
     }
@@ -281,20 +414,25 @@ class DrlAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Injeta um toque simples ou longo nas coordenadas normalizadas (normX, normY) mapeadas para a tela real ou virtual.
+     * Injeta um toque nas coordenadas normalizadas (0..1) mapeadas EXCLUSIVAMENTE dentro do Rect
+     * da janela do aplicativo selecionado.
      */
     fun dispatchNormalizedTap(
         virtualDisplayId: Int,
+        targetPackage: String,
         normX: Float,
         normY: Float,
         durationMs: Long = 65L
     ): Boolean {
         val targetDisplay = resolveTargetDisplayId(virtualDisplayId)
         val dm = resources.displayMetrics
-        val screenW = dm.widthPixels.coerceAtLeast(360)
-        val screenH = dm.heightPixels.coerceAtLeast(640)
-        val x = (normX.coerceIn(0.01f, 0.99f) * screenW)
-        val y = (normY.coerceIn(0.01f, 0.99f) * screenH)
+        val fallbackBounds = Rect(0, 0, dm.widthPixels.coerceAtLeast(360), dm.heightPixels.coerceAtLeast(640))
+        val bounds = getVisibleAppBounds(targetPackage)
+            ?: lastKnownAppWindowBounds[targetPackage]
+            ?: fallbackBounds
+
+        val x = bounds.left + (normX.coerceIn(0.01f, 0.99f) * bounds.width())
+        val y = bounds.top + (normY.coerceIn(0.01f, 0.99f) * bounds.height())
 
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(25L, 2000L))
@@ -310,7 +448,7 @@ class DrlAccessibilityService : AccessibilityService() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
                         mainHandler.postDelayed({
                             captureLiveUiTreeSnapshot()
-                            requestLiveScreenshotIfDue(minIntervalMs = 250L)
+                            requestLiveScreenshotIfDue(minIntervalMs = 200L)
                         }, 180L)
                     }
                 },
@@ -321,7 +459,6 @@ class DrlAccessibilityService : AccessibilityService() {
             false
         }
 
-        // Fallback complementar: aciona ACTION_CLICK no nó clicável sob a coordenada (x, y)
         if (!dispatched) {
             performNodeClickAt(x.toInt(), y.toInt())
         }
@@ -335,7 +472,7 @@ class DrlAccessibilityService : AccessibilityService() {
             val result = target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
             mainHandler.postDelayed({
                 captureLiveUiTreeSnapshot()
-                requestLiveScreenshotIfDue(minIntervalMs = 250L)
+                requestLiveScreenshotIfDue(minIntervalMs = 200L)
             }, 180L)
             result
         } catch (_: Exception) {
@@ -357,10 +494,11 @@ class DrlAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Injeta um gesto de arrasto (swipe) ou rolagem em coordenadas normalizadas (0..1).
+     * Injeta um gesto de arrasto (swipe) ou rolagem dentro do Rect da janela do aplicativo selecionado.
      */
     fun dispatchNormalizedSwipe(
         virtualDisplayId: Int,
+        targetPackage: String,
         startNormX: Float,
         startNormY: Float,
         endNormX: Float,
@@ -369,13 +507,15 @@ class DrlAccessibilityService : AccessibilityService() {
     ): Boolean {
         val targetDisplay = resolveTargetDisplayId(virtualDisplayId)
         val dm = resources.displayMetrics
-        val screenW = dm.widthPixels.coerceAtLeast(360)
-        val screenH = dm.heightPixels.coerceAtLeast(640)
+        val fallbackBounds = Rect(0, 0, dm.widthPixels.coerceAtLeast(360), dm.heightPixels.coerceAtLeast(640))
+        val bounds = getVisibleAppBounds(targetPackage)
+            ?: lastKnownAppWindowBounds[targetPackage]
+            ?: fallbackBounds
 
-        val sx = (startNormX.coerceIn(0.01f, 0.99f) * screenW)
-        val sy = (startNormY.coerceIn(0.01f, 0.99f) * screenH)
-        val ex = (endNormX.coerceIn(0.01f, 0.99f) * screenW)
-        val ey = (endNormY.coerceIn(0.01f, 0.99f) * screenH)
+        val sx = bounds.left + (startNormX.coerceIn(0.01f, 0.99f) * bounds.width())
+        val sy = bounds.top + (startNormY.coerceIn(0.01f, 0.99f) * bounds.height())
+        val ex = bounds.left + (endNormX.coerceIn(0.01f, 0.99f) * bounds.width())
+        val ey = bounds.top + (endNormY.coerceIn(0.01f, 0.99f) * bounds.height())
 
         val path = Path().apply {
             moveTo(sx, sy)
@@ -393,7 +533,7 @@ class DrlAccessibilityService : AccessibilityService() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
                         mainHandler.postDelayed({
                             captureLiveUiTreeSnapshot()
-                            requestLiveScreenshotIfDue(minIntervalMs = 250L)
+                            requestLiveScreenshotIfDue(minIntervalMs = 200L)
                         }, 200L)
                     }
                 },
@@ -406,17 +546,16 @@ class DrlAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Injeta texto diretamente no campo editável em foco (ou no primeiro EditText visível da janela) via ACTION_SET_TEXT.
+     * Injeta texto diretamente no campo editável em foco da janela do aplicativo selecionado via ACTION_SET_TEXT.
      */
-    fun injectTextOnVirtualDisplay(virtualDisplayId: Int, text: String): Boolean {
+    fun injectTextOnVirtualDisplay(virtualDisplayId: Int, targetPackage: String, text: String): Boolean {
         if (text.isEmpty()) return false
         return try {
-            val targetDisplay = resolveTargetDisplayId(virtualDisplayId)
-            val targetRoot = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && targetDisplay > Display.DEFAULT_DISPLAY) {
-                windowsOnAllDisplays.get(targetDisplay)?.firstOrNull()?.root ?: rootInActiveWindow
-            } else {
-                rootInActiveWindow
-            }
+            val targetRoot = windows?.firstOrNull {
+                it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    it.root?.packageName?.toString() == targetPackage
+            }?.root ?: rootInActiveWindow
+
             val editableNode = targetRoot?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 ?.takeIf { it.isEditable }
                 ?: findFirstEditableNode(targetRoot)
@@ -429,7 +568,7 @@ class DrlAccessibilityService : AccessibilityService() {
                 val ok = editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 mainHandler.postDelayed({
                     captureLiveUiTreeSnapshot()
-                    requestLiveScreenshotIfDue(minIntervalMs = 250L)
+                    requestLiveScreenshotIfDue(minIntervalMs = 200L)
                 }, 180L)
                 ok
             } else {
@@ -465,7 +604,7 @@ class DrlAccessibilityService : AccessibilityService() {
             val ok = performGlobalAction(actionConst)
             mainHandler.postDelayed({
                 captureLiveUiTreeSnapshot()
-                requestLiveScreenshotIfDue(minIntervalMs = 250L)
+                requestLiveScreenshotIfDue(minIntervalMs = 200L)
             }, 220L)
             ok
         } catch (_: Exception) {
@@ -481,24 +620,40 @@ class DrlAccessibilityService : AccessibilityService() {
             private set
 
         @Volatile
-        var latestRealScreenJpeg: ByteArray? = null
-            private set
-
-        @Volatile
-        var latestRealScreenTimestamp: Long = 0L
-            private set
+        var currentExactForegroundPackage: String = ""
 
         @Volatile
         var latestUiTreeSnapshot: LiveWindowTreeSnapshot? = null
             private set
 
-        @Volatile
-        var lastObservedForegroundPackage: String = ""
-            private set
-
-        val latestPackageScreenJpeg = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
-        val latestAppUiTreeSnapshots = java.util.concurrent.ConcurrentHashMap<String, LiveWindowTreeSnapshot>()
+        val visibleAppWindowBounds = ConcurrentHashMap<String, Rect>()
+        val lastKnownAppWindowBounds = ConcurrentHashMap<String, Rect>()
+        val latestPackageScreenJpeg = ConcurrentHashMap<String, ByteArray>()
+        val latestAppUiTreeSnapshots = ConcurrentHashMap<String, LiveWindowTreeSnapshot>()
 
         fun isAccessibilityConnected(): Boolean = activeInstance != null
+
+        /**
+         * Retorna o Rect exato da janela do pacote SE E SOMENTE SE ele estiver realmente visível agora na tela
+         * (suportando tela cheia, tela dividida ou janela flutuante). Retorna null se estiver em segundo plano.
+         */
+        fun getVisibleAppBounds(targetPackage: String): Rect? {
+            val direct = visibleAppWindowBounds[targetPackage]
+            if (direct != null) return Rect(direct)
+
+            // Match flexível para pacotes que abrem sub-pacotes do mesmo app (ex: com.google.android.calendar / com.android.calendar)
+            val prefix = targetPackage.substringBeforeLast('.')
+            if (prefix.length >= 8) {
+                val matched = visibleAppWindowBounds.entries.firstOrNull { (pkg, _) ->
+                    pkg == targetPackage || pkg.startsWith("$targetPackage.")
+                }
+                if (matched != null) return Rect(matched.value)
+            }
+            return null
+        }
+
+        fun isPackageCurrentlyVisible(targetPackage: String): Boolean {
+            return getVisibleAppBounds(targetPackage) != null
+        }
     }
 }

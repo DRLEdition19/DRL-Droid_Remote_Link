@@ -9,9 +9,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- ForegroundService Persistente (Tela Apagada / Segundo Plano) e Boot -->
+    <!-- ForegroundService Persistente (Tela Apagada / Segundo Plano / Captura Real MediaProjection) e Boot -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -21,7 +22,7 @@
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
+            <category android:name="android.intent.action.LAUNCHER" />
         </intent>
     </queries>
 
@@ -48,13 +49,13 @@
             </intent-filter>
         </activity>
 
-        <!-- ForegroundService de Alta Prioridade com PARTIAL_WAKE_LOCK & WifiLock -->
+        <!-- ForegroundService de Alta Prioridade com PARTIAL_WAKE_LOCK, WifiLock & MediaProjection -->
         <service
             android:name=".engine.DrlVirtualHostService"
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync|mediaProjection" />
 
         <!-- AccessibilityService para Injeção de Toques/Gestos isolados por virtualDisplayId -->
         <service

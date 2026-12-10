@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -30,7 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +58,12 @@ import com.example.ui.theme.DrlTextSecondary
 import com.example.ui.theme.DrlVirtualIndigo
 
 @Composable
-fun AboutScreen() {
+fun AboutScreen(
+    hasActiveStream: Boolean = false,
+    onNavigateToApps: () -> Unit = {}
+) {
     val context = LocalContext.current
+    var showNoStreamDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -167,13 +177,17 @@ fun AboutScreen() {
                     ) {
                         Button(
                             onClick = {
-                                try {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(AppMetadata.OFFICIAL_WEB_PORTAL_URL)).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                    )
-                                } catch (_: Exception) {
+                                if (hasActiveStream) {
+                                    try {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(AppMetadata.OFFICIAL_WEB_PORTAL_URL)).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                        )
+                                    } catch (_: Exception) {
+                                    }
+                                } else {
+                                    showNoStreamDialog = true
                                 }
                             },
                             modifier = Modifier
@@ -312,5 +326,41 @@ fun AboutScreen() {
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    if (showNoStreamDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoStreamDialog = false },
+            containerColor = DrlObsidianCanvas,
+            titleContentColor = DrlElectricCyan,
+            title = {
+                Text("Nenhum App Real em Transmissão", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    text = "O link do GitHub Pages (Portal Web DRL) somente pode ser aberto quando houver pelo menos um aplicativo real em execução e sendo transmitido. Vá para a aba 'Apps' e inicie a transmissão de um aplicativo primeiro.",
+                    color = DrlTextPrimary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showNoStreamDialog = false
+                        onNavigateToApps()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DrlElectricCyan,
+                        contentColor = Color(0xFF04141C)
+                    )
+                ) {
+                    Text("Escolher App para Transmitir", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNoStreamDialog = false }) {
+                    Text("Fechar", color = DrlTextSecondary)
+                }
+            }
+        )
     }
 }
