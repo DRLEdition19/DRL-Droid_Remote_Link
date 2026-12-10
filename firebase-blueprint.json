@@ -1,0 +1,288 @@
+{
+  "entities": {
+    "DrlHostNode": {
+      "title": "DrlHostNode",
+      "description": "Representa o servidor Host Android DRL e sua telemetria em tempo real, configuração de codificação e URL de acesso direto.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do proprietário autenticado via Firebase Auth (Google Sign-In)."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Identificador único do dispositivo Host Android DRL."
+        },
+        "deviceModel": {
+          "type": "string",
+          "description": "Modelo comercial e fabricante do smartphone Android."
+        },
+        "serverStatus": {
+          "type": "string",
+          "enum": ["ONLINE", "STANDBY", "OFFLINE"],
+          "description": "Status operacional do ForegroundService e motor VirtualDisplay."
+        },
+        "directAccessLink": {
+          "type": "string",
+          "description": "URL direta de acesso universal (LAN/Web) com token de sessão."
+        },
+        "localLanUrl": {
+          "type": "string",
+          "description": "Endereço HTTP local do servidor Web Desktop embarcado no smartphone."
+        },
+        "batteryLevel": {
+          "type": "integer",
+          "description": "Nível atual de bateria em porcentagem (0-100)."
+        },
+        "batteryTempCelsius": {
+          "type": "number",
+          "description": "Temperatura da bateria em graus Celsius."
+        },
+        "freeRamMb": {
+          "type": "integer",
+          "description": "Memória RAM livre no dispositivo Android em MB."
+        },
+        "totalRamMb": {
+          "type": "integer",
+          "description": "Memória RAM total do dispositivo Android em MB."
+        },
+        "networkLatencyMs": {
+          "type": "integer",
+          "description": "Latência de rede estimada (RTT/Ping) em milissegundos."
+        },
+        "activeVirtualDisplays": {
+          "type": "integer",
+          "description": "Quantidade de janelas VirtualDisplay ativas simultaneamente."
+        },
+        "videoResolution": {
+          "type": "string",
+          "enum": ["480p", "720p", "1080p", "Native"],
+          "description": "Resolução máxima configurada para cada VirtualDisplay."
+        },
+        "targetFps": {
+          "type": "integer",
+          "description": "Taxa de quadros alvo (30 ou 60 FPS)."
+        },
+        "bitrateMbps": {
+          "type": "integer",
+          "description": "Bitrate alvo em Mbps (1 a 12)."
+        },
+        "preferredCodec": {
+          "type": "string",
+          "enum": ["H.264 Hardware", "VP8"],
+          "description": "Codec de vídeo preferencial para MediaCodec/WebRTC."
+        },
+        "remoteAudioEnabled": {
+          "type": "boolean",
+          "description": "Indica se a captura de áudio interno está ativa."
+        },
+        "mutePhoneSpeaker": {
+          "type": "boolean",
+          "description": "Indica se o alto-falante físico do celular fica silenciado durante o stream."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor (FieldValue.serverTimestamp()) de registro."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor (FieldValue.serverTimestamp()) da última sincronização."
+        }
+      },
+      "required": [
+        "ownerId",
+        "deviceId",
+        "deviceModel",
+        "serverStatus",
+        "directAccessLink",
+        "localLanUrl",
+        "batteryLevel",
+        "batteryTempCelsius",
+        "freeRamMb",
+        "totalRamMb",
+        "networkLatencyMs",
+        "activeVirtualDisplays",
+        "videoResolution",
+        "targetFps",
+        "bitrateMbps",
+        "preferredCodec",
+        "remoteAudioEnabled",
+        "mutePhoneSpeaker",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DrlWhitelistedApp": {
+      "title": "DrlWhitelistedApp",
+      "description": "Aplicativo Android instalado e configurado pelo usuário para execução remota em VirtualDisplay.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário autenticado."
+        },
+        "packageName": {
+          "type": "string",
+          "description": "Nome do pacote Android (ex: com.whatsapp)."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Nome legível do aplicativo instalado."
+        },
+        "category": {
+          "type": "string",
+          "description": "Categoria funcional do aplicativo."
+        },
+        "allowedRemote": {
+          "type": "boolean",
+          "description": "Se verdadeiro, o aplicativo pode ser iniciado remotamente pelo cliente Web."
+        },
+        "favorite": {
+          "type": "boolean",
+          "description": "Se verdadeiro, aparece em destaque na barra rápida do cliente Web."
+        },
+        "preferredOrientation": {
+          "type": "string",
+          "enum": ["PORTRAIT", "LANDSCAPE"],
+          "description": "Orientação padrão ao instanciar a VirtualDisplay."
+        },
+        "accentColorHex": {
+          "type": "string",
+          "description": "Cor temática do ícone para renderização rápida no Web Desktop."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "ownerId",
+        "packageName",
+        "appName",
+        "category",
+        "allowedRemote",
+        "favorite",
+        "preferredOrientation",
+        "accentColorHex",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DrlVirtualSession": {
+      "title": "DrlVirtualSession",
+      "description": "Sessão ativa de um aplicativo Android rodando em segundo plano em uma VirtualDisplay dedicada com sinalização WebRTC.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário proprietário da sessão."
+        },
+        "packageName": {
+          "type": "string",
+          "description": "Pacote do aplicativo Android em execução na VirtualDisplay."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Nome do aplicativo Android em execução."
+        },
+        "virtualDisplayId": {
+          "type": "integer",
+          "description": "ID nativo do Display Virtual criado pelo DisplayManager (> 0, nunca DEFAULT_DISPLAY 0)."
+        },
+        "resolution": {
+          "type": "string",
+          "description": "Resolução da superfície virtual (ex: 1080x1920)."
+        },
+        "orientation": {
+          "type": "string",
+          "enum": ["PORTRAIT", "LANDSCAPE"],
+          "description": "Orientação atual da janela virtual."
+        },
+        "currentFps": {
+          "type": "integer",
+          "description": "Taxa de quadros atual medida no codificador MediaCodec."
+        },
+        "estimatedRamMb": {
+          "type": "integer",
+          "description": "Consumo estimado de RAM da instância virtual em MB."
+        },
+        "bitrateKbps": {
+          "type": "integer",
+          "description": "Taxa de bits atual do fluxo de vídeo em Kbps."
+        },
+        "sessionState": {
+          "type": "string",
+          "enum": ["STARTING", "STREAMING", "PAUSED", "TERMINATED"],
+          "description": "Estado do ciclo de vida da VirtualDisplay e stream WebRTC."
+        },
+        "webrtcOfferSdp": {
+          "type": "string",
+          "description": "SDP Offer ou estado de negociação WebRTC."
+        },
+        "webrtcAnswerSdp": {
+          "type": "string",
+          "description": "SDP Answer retornado pelo par WebRTC."
+        },
+        "iceState": {
+          "type": "string",
+          "enum": ["NEW", "CHECKING", "CONNECTED", "COMPLETED", "DISCONNECTED"],
+          "description": "Estado da conectividade ICE/STUN/TURN."
+        },
+        "lastInputAction": {
+          "type": "string",
+          "description": "Último comando de toque, gesto ou tecla injetado via AccessibilityService."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de início da sessão (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "ownerId",
+        "packageName",
+        "appName",
+        "virtualDisplayId",
+        "resolution",
+        "orientation",
+        "currentFps",
+        "estimatedRamMb",
+        "bitrateKbps",
+        "sessionState",
+        "webrtcOfferSdp",
+        "webrtcAnswerSdp",
+        "iceState",
+        "lastInputAction",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/hosts/{hostId}": {
+      "schema": { "$ref": "#/entities/DrlHostNode" },
+      "description": "Armazena o estado e telemetria do Host Android DRL do usuário."
+    },
+    "/users/{userId}/apps/{appId}": {
+      "schema": { "$ref": "#/entities/DrlWhitelistedApp" },
+      "description": "Lista de aplicativos Android sincronizados e liberados para acesso remoto multi-janella."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DrlVirtualSession" },
+      "description": "Sessões de VirtualDisplay ativas e sinalização WebRTC / controle de ciclo de vida em tempo real."
+    }
+  }
+}

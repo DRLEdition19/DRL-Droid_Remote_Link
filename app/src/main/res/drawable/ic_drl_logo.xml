@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Squircle Dark Obsidian Base -->
+    <path
+        android:fillColor="#090D16"
+        android:pathData="M24,6 L84,6 C93.94,6 102,14.06 102,24 L102,84 C102,93.94 93.94,102 84,102 L24,102 C14.06,102 6,93.94 6,84 L6,24 C6,14.06 14.06,6 24,6 Z" />
+    <!-- Outer Neon Indigo Network Ring -->
+    <path
+        android:strokeColor="#6366F1"
+        android:strokeWidth="2.5"
+        android:pathData="M54,14 A40,40 0 1,1 53.9,14 Z" />
+    <!-- Wireless Transmission Waves Left & Right -->
+    <path
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M24,38 A26,26 0 0,0 24,70 M18,32 A34,34 0 0,0 18,76 M84,38 A26,26 0 0,1 84,70 M90,32 A34,34 0 0,1 90,76" />
+    <!-- Virtual Smartphone Core Frame -->
+    <path
+        android:fillColor="#111827"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="3"
+        android:pathData="M37,22 L71,22 C74.31,22 77,24.69 77,28 L77,80 C77,83.31 74.31,86 71,86 L37,86 C33.69,86 31,83.31 31,80 L31,28 C31,24.69 33.69,22 37,22 Z" />
+    <!-- Top Speaker Notch -->
+    <path
+        android:strokeColor="#6366F1"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M48,27 L60,27" />
+    <!-- Central Remote Stream Play Emblem -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M48,35 L64,44 L48,53 Z" />
+    <!-- Geometric DRL Monogram Integrated Below -->
+    <path
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,62 L36,76 L41,76 C44.5,76 46.5,73.5 46.5,69 C46.5,64.5 44.5,62 41,62 Z M50,76 L50,62 L56,62 C58.5,62 60,63.5 60,66 C60,68.5 58.5,70 56,70 L50,70 M56,70 L60.5,76 M65,62 L65,76 L72,76" />
+</vector>

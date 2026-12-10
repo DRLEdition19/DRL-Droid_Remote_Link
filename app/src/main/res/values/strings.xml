@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">DRL — Droid Remote Link</string>
+    <string name="app_slogan">Seus apps Android em qualquer tela, em tempo real, sem limites.</string>
+    <string name="accessibility_service_label">DRL Motor de Injeção Virtual (VirtualDisplay)</string>
+    <string name="accessibility_service_description">Permite que o DRL — Droid Remote Link injete toques, gestos e comandos de teclado diretamente nas janelas virtuais em segundo plano sem interferir na tela física do aparelho.</string>
+    <string name="fgs_notification_channel_name">Servidor de Virtualização DRL</string>
+    <string name="fgs_notification_title">DRL Host Virtual Ativo</string>
+    <string name="fgs_notification_content">Operando em segundo plano — Você pode apagar a tela ou usar outros apps normalmente.</string>
+</resources>

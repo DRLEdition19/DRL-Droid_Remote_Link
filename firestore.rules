@@ -1,0 +1,207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 0. Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Hardened Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\.\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // 2. Entity Schema Validation Helpers
+    function isValidDrlHostNode(data, userId) {
+      return data.ownerId is string && data.ownerId == userId &&
+             data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+             data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 120 &&
+             data.serverStatus is string && data.serverStatus in ['ONLINE', 'STANDBY', 'OFFLINE'] &&
+             data.directAccessLink is string && data.directAccessLink.size() >= 5 && data.directAccessLink.size() <= 512 &&
+             data.localLanUrl is string && data.localLanUrl.size() >= 5 && data.localLanUrl.size() <= 256 &&
+             data.batteryLevel is int && data.batteryLevel >= 0 && data.batteryLevel <= 100 &&
+             (data.batteryTempCelsius is int || data.batteryTempCelsius is float) && data.batteryTempCelsius >= -20 && data.batteryTempCelsius <= 100 &&
+             data.freeRamMb is int && data.freeRamMb >= 0 && data.freeRamMb <= 131072 &&
+             data.totalRamMb is int && data.totalRamMb >= 128 && data.totalRamMb <= 131072 &&
+             data.networkLatencyMs is int && data.networkLatencyMs >= 0 && data.networkLatencyMs <= 10000 &&
+             data.activeVirtualDisplays is int && data.activeVirtualDisplays >= 0 && data.activeVirtualDisplays <= 32 &&
+             data.videoResolution is string && data.videoResolution in ['480p', '720p', '1080p', 'Native'] &&
+             data.targetFps is int && (data.targetFps == 30 || data.targetFps == 60) &&
+             data.bitrateMbps is int && data.bitrateMbps >= 1 && data.bitrateMbps <= 12 &&
+             data.preferredCodec is string && data.preferredCodec in ['H.264 Hardware', 'VP8'] &&
+             data.remoteAudioEnabled is bool &&
+             data.mutePhoneSpeaker is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDrlWhitelistedApp(data, userId) {
+      return data.ownerId is string && data.ownerId == userId &&
+             data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 180 &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.allowedRemote is bool &&
+             data.favorite is bool &&
+             data.preferredOrientation is string && data.preferredOrientation in ['PORTRAIT', 'LANDSCAPE'] &&
+             data.accentColorHex is string && data.accentColorHex.size() >= 4 && data.accentColorHex.size() <= 16 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDrlVirtualSession(data, userId) {
+      return data.ownerId is string && data.ownerId == userId &&
+             data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 180 &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 120 &&
+             data.virtualDisplayId is int && data.virtualDisplayId >= 1 && data.virtualDisplayId <= 999999 &&
+             data.resolution is string && data.resolution.size() >= 3 && data.resolution.size() <= 32 &&
+             data.orientation is string && data.orientation in ['PORTRAIT', 'LANDSCAPE'] &&
+             data.currentFps is int && data.currentFps >= 0 && data.currentFps <= 120 &&
+             data.estimatedRamMb is int && data.estimatedRamMb >= 0 && data.estimatedRamMb <= 32768 &&
+             data.bitrateKbps is int && data.bitrateKbps >= 0 && data.bitrateKbps <= 50000 &&
+             data.sessionState is string && data.sessionState in ['STARTING', 'STREAMING', 'PAUSED', 'TERMINATED'] &&
+             data.webrtcOfferSdp is string && data.webrtcOfferSdp.size() <= 16384 &&
+             data.webrtcAnswerSdp is string && data.webrtcAnswerSdp.size() <= 16384 &&
+             data.iceState is string && data.iceState in ['NEW', 'CHECKING', 'CONNECTED', 'COMPLETED', 'DISCONNECTED'] &&
+             data.lastInputAction is string && data.lastInputAction.size() <= 512 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 3. User-Scoped Collections (/users/{userId}/...)
+    match /users/{userId} {
+
+      // 3.1 Host Nodes (/users/{userId}/hosts/{hostId})
+      match /hosts/{hostId} {
+        allow get: if isOwner(userId) && isValidId(hostId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(hostId) &&
+                         incoming().keys().hasAll([
+                           'ownerId', 'deviceId', 'deviceModel', 'serverStatus',
+                           'directAccessLink', 'localLanUrl', 'batteryLevel',
+                           'batteryTempCelsius', 'freeRamMb', 'totalRamMb',
+                           'networkLatencyMs', 'activeVirtualDisplays',
+                           'videoResolution', 'targetFps', 'bitrateMbps',
+                           'preferredCodec', 'remoteAudioEnabled', 'mutePhoneSpeaker',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerId', 'deviceId', 'deviceModel', 'serverStatus',
+                           'directAccessLink', 'localLanUrl', 'batteryLevel',
+                           'batteryTempCelsius', 'freeRamMb', 'totalRamMb',
+                           'networkLatencyMs', 'activeVirtualDisplays',
+                           'videoResolution', 'targetFps', 'bitrateMbps',
+                           'preferredCodec', 'remoteAudioEnabled', 'mutePhoneSpeaker',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDrlHostNode(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(hostId) &&
+                         isValidDrlHostNode(incoming(), userId) &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'deviceModel', 'serverStatus', 'directAccessLink', 'localLanUrl',
+                           'batteryLevel', 'batteryTempCelsius', 'freeRamMb', 'totalRamMb',
+                           'networkLatencyMs', 'activeVirtualDisplays', 'videoResolution',
+                           'targetFps', 'bitrateMbps', 'preferredCodec', 'remoteAudioEnabled',
+                           'mutePhoneSpeaker', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(hostId);
+      }
+
+      // 3.2 Whitelisted Apps (/users/{userId}/apps/{appId})
+      match /apps/{appId} {
+        allow get: if isOwner(userId) && isValidId(appId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(appId) &&
+                         incoming().keys().hasAll([
+                           'ownerId', 'packageName', 'appName', 'category',
+                           'allowedRemote', 'favorite', 'preferredOrientation',
+                           'accentColorHex', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerId', 'packageName', 'appName', 'category',
+                           'allowedRemote', 'favorite', 'preferredOrientation',
+                           'accentColorHex', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDrlWhitelistedApp(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(appId) &&
+                         isValidDrlWhitelistedApp(incoming(), userId) &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().packageName == existing().packageName &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'appName', 'category', 'allowedRemote', 'favorite',
+                           'preferredOrientation', 'accentColorHex', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(appId);
+      }
+
+      // 3.3 Virtual Display & WebRTC Sessions (/users/{userId}/sessions/{sessionId})
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll([
+                           'ownerId', 'packageName', 'appName', 'virtualDisplayId',
+                           'resolution', 'orientation', 'currentFps', 'estimatedRamMb',
+                           'bitrateKbps', 'sessionState', 'webrtcOfferSdp',
+                           'webrtcAnswerSdp', 'iceState', 'lastInputAction',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerId', 'packageName', 'appName', 'virtualDisplayId',
+                           'resolution', 'orientation', 'currentFps', 'estimatedRamMb',
+                           'bitrateKbps', 'sessionState', 'webrtcOfferSdp',
+                           'webrtcAnswerSdp', 'iceState', 'lastInputAction',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDrlVirtualSession(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidDrlVirtualSession(incoming(), userId) &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().packageName == existing().packageName &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'appName', 'virtualDisplayId', 'resolution', 'orientation',
+                           'currentFps', 'estimatedRamMb', 'bitrateKbps', 'sessionState',
+                           'webrtcOfferSdp', 'webrtcAnswerSdp', 'iceState',
+                           'lastInputAction', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+    }
+  }
+}

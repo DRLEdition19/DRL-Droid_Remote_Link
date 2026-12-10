@@ -1,0 +1,6 @@
+{
+  "name": "DRL — Droid Remote Link",
+  "description": "Sistema Completo de Virtualização de Apps Android em Segundo Plano e Acesso Remoto Multi-Janela via Navegador",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
